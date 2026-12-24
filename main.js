@@ -35,7 +35,8 @@ function stepBack() {
   setTimeout(() => app.show(), 200) // doesn't come to the front, but lets the switcher appear again
 }
 
-// Settings: hide everything behind the window in use, the tutorial's step and whether it is done, and the version whose news was read.
+// Settings: hide everything behind the window in use, the tutorial's step and whether it is done, the version whose news was read,
+// and whether the app was told to stay outside Applications.
 const settingsFile = path.join(app.getPath('userData'), 'settings.json')
 const settings = { hideOthers: false, step: 0, taught: false, read: VERSION }
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, 'utf8'))) } catch {}
@@ -57,7 +58,7 @@ function drawMenu() {
   tray.setToolTip(news ? `${NAME}: there's something new` : NAME)
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Focus on One Window', type: 'checkbox', checked: settings.hideOthers, click: i => set({ hideOthers: i.checked }) },
-    // Until this is an app of its own, macOS would open Electron instead.
+    // Started with npm, macOS would open Electron instead.
     { label: 'Open at Login', type: 'checkbox', enabled: app.isPackaged, checked: app.isPackaged && app.getLoginItemSettings().openAtLogin,
       click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
@@ -128,6 +129,19 @@ function startListener() {
   createInterface({ input: listener.stdout }).on('line', line => switcher?.onEvent(JSON.parse(line)))
 }
 
+// A downloaded app is often started from its disk image. True if it moved, and the moved copy takes over.
+function moveIn() {
+  if (!app.isPackaged || app.isInApplicationsFolder() || settings.stay) return
+  app.focus({ steal: true })
+  const no = dialog.showMessageBoxSync({
+    message: `Move ${NAME} to your Applications folder?`,
+    detail: 'It stays there when you eject the disk image or clear your downloads.',
+    buttons: ['Move to Applications', 'Not Now'], cancelId: 1,
+  })
+  if (no) return set({ stay: true })
+  try { return app.moveToApplicationsFolder() } catch (err) { dialog.showErrorBox(`${NAME} couldn't move itself`, `Drag it to Applications in Finder instead. ${err.message}`) }
+}
+
 async function start() {
   if (!allowed()) return setTimeout(start, 500) // macOS doesn't say when that changes
   startListener()
@@ -136,6 +150,7 @@ async function start() {
 }
 
 app.whenReady().then(() => {
+  if (moveIn()) return
   app.setActivationPolicy('accessory') // in the menu bar, not in the Dock
   app.dock.setIcon(path.join(__dirname, 'icon.png')) // error boxes show it too
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'fileMenu' }])) // for Cmd+W and Cmd+Q

@@ -65,14 +65,16 @@
       #stage { position: absolute; top: 260px; left: 50%; }
       .window { position: absolute; top: 220px; z-index: var(--z); opacity: var(--o); }
       .window, .picture, .window p, .remove { transition-property: transform, opacity, top, left, width, height; transition-duration: var(--time); transition-timing-function: var(--ease); }
-      .picture { position: absolute; left: calc(var(--w) / -2); top: calc(var(--h) / -2); width: var(--w); height: var(--h); display: grid; place-items: center; border-radius: 14px; overflow: hidden; background: var(--blank); box-shadow: 0 0 0 1px light-dark(#2e415326, #ffffff1f), 0 28px 64px var(--shade);
+      .picture { position: absolute; left: calc(var(--w) / -2); top: calc(var(--h) / -2); width: var(--w); height: var(--h); display: grid; place-items: center; overflow: hidden; background: var(--blank);
+        border-radius: calc(var(--r, 26px) * 1.8); corner-shape: superellipse(1.9); /* measured: Apple's corners start to curve earlier than a circle */
+        box-shadow: 0 0 0 1px light-dark(#2e415326, #ffffff1f), 0 28px 64px var(--shade);
         transform: translate(var(--x), var(--y)) scale(var(--k)) perspective(2088px) rotateY(var(--tilt)); }
       .picture .shot { width: 100%; height: 100%; object-fit: cover; object-position: top; }
       .picture .icon { width: min(186px, 60%); }
       .window p { position: absolute; top: calc(var(--h) / 2 * var(--k) * 1.1 + 20px); left: -126px; width: 252px; text-align: center; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateX(var(--x)); }
       .window.front p { top: calc(var(--h) / 2 + 20px); left: -340px; width: 680px; color: var(--ink); font-size: 20px; line-height: 26px; font-weight: 600; }
       :is(.window.behind, .in-space .window) p { opacity: 0; }
-      .in-space .picture { border-radius: 10px; box-shadow: 0 0 0 1px light-dark(#2e415326, #ffffff1f), 0 4px 12px var(--shade); }
+      .in-space .picture { box-shadow: 0 0 0 1px light-dark(#2e415326, #ffffff1f), 0 4px 12px var(--shade); }
       .remove { display: none; position: absolute; top: 0; left: 0; translate: -50% -50%; transform: translate(var(--x), var(--y)); padding: 4px 10px; border: 0; border-radius: 12px; background: light-dark(#fff, #46536f); box-shadow: 0 4px 16px var(--shade); color: var(--ink); font: 500 11px/16px system-ui, sans-serif; white-space: nowrap; }
       .remove:hover { background: light-dark(#e0e7eb, #5a6990); }
       .in-space:not(.dragging) .window:hover .remove { display: block; }
