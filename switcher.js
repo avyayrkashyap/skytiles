@@ -100,7 +100,8 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
     type: 'panel', show: false, frame: false, transparent: true, hasShadow: false, roundedCorners: false, focusable: false,
     resizable: false, skipTaskbar: true, hiddenInMissionControl: true, enableLargerThanScreen: true,
     vibrancy: 'fullscreen-ui', visualEffectState: 'active', // macOS blurs the desktop behind the overlay
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+    // A session in memory only. In a normal one, Chromium moves pictures that aren't in use to a hidden file on the disk.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, partition: 'overlay' },
   })
   overlay.setAlwaysOnTop(true, 'screen-saver')
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
@@ -251,9 +252,11 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
       const at = ours ? row.length - 1 : Math.max(0, row.findIndex(e => e.windows.includes(front))) // the first one, unless it is in a fresh Space
       select(queued.reduce(move, { row, at, win: 0, zone: 'row' }))
     }
+    // Only for the switcher, never while the person just works. The selected windows first, because they are in sight.
     // Parked windows can only be photographed tiny or not at all, so they keep the picture from when they were on stage.
-    const visible = apps.flatMap(a => a.windows).filter(w => !w.parked && (state || w.onScreen))
-    if (visible.length) ask('shoot ' + visible.map(w => w.id).join(' '))
+    if (!state) return
+    const ids = [...state.row[state.at].windows, ...apps.flatMap(a => a.windows)].filter(w => !w.parked).map(w => w.id)
+    if (ids.length) ask(['shoot', ...new Set(ids)].join(' '))
   }
 
   // The helper hides everything behind the focused window, if the person wants that and Stage Manager is off. Now, and again as

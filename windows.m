@@ -21,6 +21,10 @@ static int (*SLSMainConnectionID)(void);
 static CFArrayRef (*SLSCopySpacesForWindows)(int, int, CFArrayRef);
 static int (*SLSSpaceGetType)(int, uint64_t);
 static CFArrayRef (*SLSHWCaptureWindowList)(int, uint32_t *, int, uint32_t);
+static CFTypeRef (*SLSWindowQueryWindows)(int, CFArrayRef, int);
+static CFTypeRef (*SLSWindowQueryResultCopyWindows)(CFTypeRef);
+static bool (*SLSWindowIteratorAdvance)(CFTypeRef);
+static CFArrayRef (*SLSWindowIteratorGetCornerRadii)(CFTypeRef);
 static CGError (*SLSGetWindowOwner)(int, uint32_t, int *);
 static CGError (*SLSGetConnectionPSN)(int, ProcessSerialNumber *);
 static CGError (*_SLPSSetFrontProcessWithOptions)(ProcessSerialNumber *, uint32_t, uint32_t);
@@ -131,6 +135,15 @@ static CGSize real_size(id element) {
     return size;
 }
 
+// How round a window's corners are. Each has its own: 26 with a toolbar, 16 without, 0 in full screen.
+static NSNumber *corner(NSNumber *wid) {
+    id query = CFBridgingRelease(SLSWindowQueryWindows(SLSMainConnectionID(), (__bridge CFArrayRef)@[wid], 1));
+    id windows = CFBridgingRelease(SLSWindowQueryResultCopyWindows((__bridge CFTypeRef)query));
+    if (!SLSWindowIteratorAdvance((__bridge CFTypeRef)windows)) return @0;
+    NSArray *corners = CFBridgingRelease(SLSWindowIteratorGetCornerRadii((__bridge CFTypeRef)windows));     // ours to release, despite its name
+    return corners.firstObject ?: @0;
+}
+
 static void list(void) {
     int cid = SLSMainConnectionID();
     // Only the list of windows on screen is in order, front to back. The others go after those.
@@ -180,7 +193,7 @@ static void list(void) {
             NSArray *spaces = CFBridgingRelease(SLSCopySpacesForWindows(cid, 7, (__bridge CFArrayRef)@[wid]));
             BOOL full = spaces.count && SLSSpaceGetType(cid, [spaces[0] unsignedLongLongValue]) == 4;
             [windows addObject:@{ @"id": wid, @"title": w[(id)kCGWindowName] ?: @"", @"parked": @(parked), @"fullscreen": @(full),
-                @"x": @(bounds.origin.x), @"y": @(bounds.origin.y), @"width": @(real.width), @"height": @(real.height), @"onScreen": w[(id)kCGWindowIsOnscreen] ?: @NO }];
+                @"x": @(bounds.origin.x), @"y": @(bounds.origin.y), @"width": @(real.width), @"height": @(real.height), @"corner": corner(wid), @"onScreen": w[(id)kCGWindowIsOnscreen] ?: @NO }];
         }
         NSMutableDictionary *entry = [@{ @"pid": @(pid), @"name": app.localizedName ?: @"", @"windows": windows } mutableCopy];
         if (![iconsSent containsObject:@(pid)] && (entry[@"icon"] = icon(app))) [iconsSent addObject:@(pid)];
@@ -233,14 +246,24 @@ static BOOL stage_manager_on(void) {
     return CFPreferencesGetAppBooleanValue(CFSTR("GloballyEnabled"), domain, NULL);
 }
 
+// Photographed again only when it may look different: another display or Space, another wallpaper, dark mode, or ten minutes
+// later, for one that changes by itself.
 static void show_wallpaper(NSArray *onScreen, CGRect display) {
+    static NSString *shown;
+    static NSString *store;
+    if (!store) store = [@"~/Library/Application Support/com.apple.wallpaper/Store/Index.plist" stringByExpandingTildeInPath];
     for (NSDictionary *w in onScreen) {
         CGRect r;
         CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds], &r);
         if (![w[(id)kCGWindowName] hasPrefix:@"Wallpaper"] || !CGRectEqualToRect(r, display)) continue;
         uint32_t wid = [w[(id)kCGWindowNumber] unsignedIntValue];
+        NSString *look = [NSString stringWithFormat:@"%u %@ %@ %@ %ld", wid, NSStringFromRect(display), NSApp.effectiveAppearance.name,
+            [NSFileManager.defaultManager attributesOfItemAtPath:store error:nil].fileModificationDate, time(NULL) / 600];
+        if ([look isEqual:shown]) return;
         NSArray *images = CFBridgingRelease(SLSHWCaptureWindowList(SLSMainConnectionID(), &wid, 1, 1 << 11 | 1 << 8));
-        if (images.count) backdrop.contentView.layer.contents = images[0];
+        if (!images.count) return;
+        backdrop.contentView.layer.contents = images[0];
+        shown = look;
         return;
     }
 }
@@ -593,6 +616,10 @@ int main(void) {
     LOAD(sl, SLSCopySpacesForWindows)
     LOAD(sl, SLSSpaceGetType)
     LOAD(sl, SLSHWCaptureWindowList)
+    LOAD(sl, SLSWindowQueryWindows)
+    LOAD(sl, SLSWindowQueryResultCopyWindows)
+    LOAD(sl, SLSWindowIteratorAdvance)
+    LOAD(sl, SLSWindowIteratorGetCornerRadii)
     LOAD(sl, SLSGetWindowOwner)
     LOAD(sl, SLSGetConnectionPSN)
     LOAD(sl, _SLPSSetFrontProcessWithOptions)

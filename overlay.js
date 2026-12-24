@@ -38,11 +38,11 @@ function spot(entry, i, front) {
   const { area, frames, windows } = entry
   if (!frames) {
     const k = Math.min(1, fit(windows[i]))
-    return { ...place(i, front, windows.length), y: 0, w: windows[i].width * k, h: windows[i].height * k }
+    return { ...place(i, front, windows.length), y: 0, w: windows[i].width * k, h: windows[i].height * k, r: windows[i].corner * k }
   }
   const f = frames[i], k = fit(area)
   return { x: (f.x + f.width / 2 - area.x - area.width / 2) * k, y: (f.y + f.height / 2 - area.y - area.height / 2) * k,
-    w: f.width * k, h: f.height * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - i, o: 1 }
+    w: f.width * k, h: f.height * k, r: windows[i].corner * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - i, o: 1 }
 }
 
 const SLIDE = 480 // how far windows travel when another app or Space is selected
@@ -50,7 +50,7 @@ const CENTRE = 480 // the middle of the stage, from the top
 
 function stand(node, p) {
   node.at = p
-  const values = { x: `${p.x}px`, y: `${p.y}px`, w: `${p.w}px`, h: `${p.h}px`, k: p.k, tilt: `${p.tilt}deg`, z: p.z, o: p.o }
+  const values = { x: `${p.x}px`, y: `${p.y}px`, w: `${p.w}px`, h: `${p.h}px`, r: `${p.r}px`, k: p.k, tilt: `${p.tilt}deg`, z: p.z, o: p.o }
   for (const name in values) node.style.setProperty(`--${name}`, values[name])
 }
 
