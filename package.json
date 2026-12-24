@@ -2,7 +2,7 @@
   "name": "skytiles",
   "productName": "SkyTiles",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Option+Tab window switcher with Spaces, built on macOS's private SkyLight framework",
   "author": "Avyay",
   "main": "main.js",
