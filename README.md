@@ -1,0 +1,28 @@
+# SkyTiles
+
+Switch between your windows on a Mac, and keep the ones you use together side by side.
+
+- **Option+Tab** moves along your apps. Press the down arrow to choose between an app's windows, and let go to switch.
+- **Spaces** are windows that open together. Drag a window onto the plus to make one.
+- **Focus on One Window** hides everything behind the window you're using.
+
+## Run it
+
+There is no download yet. You need a Mac with Node.js and Xcode's command line tools.
+
+```
+npm install
+npm start
+```
+
+SkyTiles then sits in the menu bar, and a short tutorial asks for the permissions it needs. Started this way, macOS gives them to your terminal app.
+
+## Work on it
+
+- `main.js` runs the menu bar, the windows and the permissions.
+- `switcher.js` holds the Option+Tab and Spaces logic, and `overlay.*` is what you see.
+- `windows.m` lists, focuses, arranges and photographs windows. `listener.c` reports when they change.
+
+`npm test` checks the keys, the Spaces, the tutorial and that macOS still reports windows. Run it after a macOS update: SkyTiles relies on SkyLight, a private macOS framework that can change without notice.
+
+Versions follow semver. The steps for a new one are in `news.html`.
