@@ -177,20 +177,20 @@ function second() {
     win.classList.remove('ring')
   })
   const ring = front => { stand(front); wins[front].classList.add('ring') }
-  s.cut(() => stand(0))
+  let front = 0
+  const open = () => { stand(front); wins.forEach((win, i) => set(win, i === front ? { s: 1.12 } : { o: 0 })) }
+  s.cut(open)
   async function play() {
-    stand(0)
+    await s.wait(1600)
     option(true)
+    stand(front) // the window in use stays in front, and only the arrow changes it
     await s.wait(1100)
     s.press('down')
-    ring(0)
+    ring(front)
     await s.wait(900)
-    for (const front of [1, 2]) { s.press('right'); ring(front); await s.wait(1000) }
+    for (let n = 0; n < 2; n++) { front = (front + 1) % 3; s.press('right'); ring(front); await s.wait(1000) }
     option(false)
-    stand(2)
-    set(wins[2], { s: 1.12 })
-    for (const win of wins.slice(0, 2)) set(win, { o: 0 })
-    await s.wait(1900)
+    open()
   }
   return { play, still() { option(true); ring(1) } }
 }
