@@ -17,6 +17,10 @@ npm start
 
 SkyTiles then sits in the menu bar, and a short tutorial asks for the permissions it needs. Started this way, macOS gives them to your terminal app.
 
+## Make the app
+
+`npm run dist` puts SkyTiles.app, a disk image and a ZIP in `dist/`, for Macs with Apple silicon and macOS 26 or newer. They aren't signed with a developer certificate yet, so they are only for trying out on the Mac that built them, and macOS asks for the permissions again after each build. With a Developer ID certificate, take `identity` and `hardenedRuntime` out of `package.json`.
+
 ## Work on it
 
 - `main.js` runs the menu bar, the windows and the permissions.
