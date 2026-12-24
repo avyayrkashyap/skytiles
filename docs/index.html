@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SkyTiles: go straight to the window you want</title>
+    <meta name="description" content="Hold Option and press Tab to move between your Mac's windows, and keep the ones you use together in a Space." />
+    <link rel="icon" href="icon.png" />
+    <style>
+      :root {
+        color-scheme: light dark; /* the system's choice, unless the visitor made one */
+        --page: light-dark(#fff, #111214); --ink: light-dark(#01060e, #f2f5f8); --soft: light-dark(#5f7489, #9aa7b5); --blue: light-dark(#155ed3, #5b9bff); --amber: #ffb703;
+        --win: light-dark(#fff, #1f2226); --bar: light-dark(#f3f7fb, #2a2e34); --line: light-dark(#c3cfdb, #56606c); --grid: light-dark(#dfe7ef, #343a42); --draw: light-dark(#2e4153, #c9d3de);
+        --edge: light-dark(#2e415326, #ffffff26); --shade: light-dark(#01060e2b, #00000080);
+        --pill: light-dark(#eef2f6, #26292e); --desk: light-dark(#e6ecf2, #3d444d); --key: light-dark(#fff, #3a4049); --key-edge: light-dark(#b9c5d1, #23272d);
+        --time: .5s; --ease: cubic-bezier(.2, .8, .2, 1);
+      }
+      [data-theme=light] { color-scheme: light; }
+      [data-theme=dark] { color-scheme: dark; }
+      * { box-sizing: border-box; margin: 0; }
+      body { color: var(--ink); background: var(--page); font: 17px/26px system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+      h1, h2 { font-weight: 600; letter-spacing: -.025em; text-align: center; text-wrap: balance; padding: 0 24px; }
+      h1 { padding-top: 27px; font-size: clamp(40px, 4.6vw, 68px); line-height: 1.08; }
+      h2 { font-size: clamp(32px, 3.4vw, 48px); line-height: 1.15; }
+      a { color: inherit; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+      :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+      #hero { position: relative; padding-bottom: 80px; overflow: clip; }
+      header { display: flex; align-items: center; gap: 12px; padding: 11px clamp(16px, 4vw, 56px); font-weight: 600; }
+
+      header a:first-child { margin: 0 auto 0 -4px; display: flex; align-items: center; gap: 6px; }
+
+      .keys { display: flex; justify-content: center; align-items: end; gap: 8px; }
+      .key { width: 76px; height: 56px; padding: 8px 9px; display: flex; flex-direction: column; justify-content: space-between; border-radius: 11px; background: var(--key); box-shadow: 0 0 0 1px var(--edge), 0 4px 0 var(--key-edge), 0 10px 18px var(--shade); font: 600 12px/14px system-ui, sans-serif; transition: translate .1s, box-shadow .1s, background .15s; }
+      .key.right { align-items: end; }
+      .key.arrow { width: 56px; align-items: center; justify-content: center; }
+      .key.down { translate: 0 3px; color: #01060e; background: #ffd23f; box-shadow: 0 0 0 1px #0000, 0 1px 0 #b07a00, 0 4px 8px var(--shade); }
+      .key svg { zoom: .75; }
+      .key svg, .tile svg, .preset svg { display: block; }
+      #hero .keys { padding: 36px 0 48px; }
+
+      /* A scene is drawn 1440 wide, like the switcher itself, and scaled by --k. Its world's zero point is the middle of the top edge. */
+      .scene { position: relative; height: calc(var(--high) * var(--k) * 1px); overflow-x: clip; }
+      .world { position: absolute; left: 50%; top: 0; scale: var(--k); }
+      .win, .hand, .desk { position: absolute; left: 0; top: 0; opacity: var(--o); z-index: var(--z); transition: transform var(--time) var(--ease), opacity .3s, width var(--time) var(--ease), height var(--time) var(--ease), box-shadow .2s; }
+      .win, .desk { width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform: translate(calc(var(--x) * 1px - 50%), calc(var(--y) * 1px - 50%)) scale(var(--s)) perspective(2088px) rotateY(calc(var(--tilt) * 1deg)); }
+      .win { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: var(--win); box-shadow: 0 0 0 1px var(--edge), 0 24px 54px var(--shade); }
+      .win.ring { box-shadow: 0 0 0 7px var(--blue), 0 24px 54px var(--shade); }
+      .win::before { content: ''; flex: none; height: 32px; background: radial-gradient(circle, var(--line) 5px, #0000 5.5px) 9px 0 / 18px 32px no-repeat, radial-gradient(circle, var(--line) 5px, #0000 5.5px) 28px 0 / 18px 32px no-repeat, radial-gradient(circle, var(--line) 5px, #0000 5.5px) 47px 0 / 18px 32px no-repeat, var(--bar); }
+      .win > * { flex: 1; min-height: 0; width: 100%; }
+      .web::before { height: 46px; background-position: 14px 7px, 33px 7px, 52px 7px, 0 0; }
+      .web > img { object-fit: cover; object-position: top; }
+      .web > b { position: absolute; top: 7px; left: 50%; translate: -50%; width: 300px; border-radius: 10px; background: var(--win); font: 500 17px/32px system-ui, sans-serif; text-align: center; }
+      .note { padding: 34px 40px; display: flex; flex-direction: column; gap: 20px; }
+      .note b { font-size: 30px; line-height: 36px; font-weight: 600; margin-bottom: 4px; }
+      .note > * { flex: none; }
+      .note i { height: 11px; border-radius: 6px; background: var(--line); }
+      .desk { border-radius: 26px; background: var(--desk); }
+      .hand svg { display: block; width: 100%; height: 100%; }
+      .hand { width: calc(28px / var(--k)); height: calc(33px / var(--k)); transform: translate(calc(var(--x) * 1px), calc(var(--y) * 1px)) scale(var(--s)); transform-origin: 0 0; }
+
+      .row { position: absolute; top: 0; translate: -50%; display: flex; gap: 8px; width: max-content; opacity: 0; transition: opacity .3s; }
+      .row.on { opacity: 1; }
+      .pill { display: flex; padding: 12px 8px; border-radius: 32px; background: var(--pill); }
+      .tile { position: relative; width: 72px; height: 72px; margin: 0 4px; display: grid; place-items: center; border-radius: 20px; transition: width .35s var(--ease), margin .35s var(--ease), opacity .2s, background .15s; }
+      .tile svg { width: 60px; height: 60px; transition: width .25s var(--ease), height .25s var(--ease); }
+      .tile.picked > svg { width: 72px; height: 72px; }
+      .tile.picked::after { content: ''; position: absolute; bottom: -8px; width: 16px; height: 4px; border-radius: 2px; background: var(--blue); }
+      .tile.gone { width: 0; margin: 0; opacity: 0; overflow: hidden; }
+      .tile.plus { border: 2px dashed var(--ink); }
+      .tile.plus > svg { width: 24px; height: 24px; fill: currentColor; }
+      .tile.over { background: color-mix(in srgb, var(--blue) 25%, var(--pill)); box-shadow: 0 0 0 4px var(--blue); border-color: #0000; }
+      .tile.space { background: color-mix(in srgb, var(--ink) 9%, var(--pill)); grid-template-columns: 28px 28px; place-content: center; gap: 4px; }
+      .tile.space > svg { width: 28px; height: 28px; }
+      .tile.space:has(> :only-child) { grid-template-columns: 44px; }
+      .tile.space > :only-child { width: 44px; height: 44px; }
+
+      #day { padding-bottom: 96px; }
+      #day::before { content: ''; display: block; height: 1px; margin: 0 clamp(16px, 4vw, 56px) 136px; background: var(--grid); }
+      #day .keys { padding: 32px 0 56px; }
+      #spaces { padding-top: 120px; }
+      #spaces .scene { margin-top: 40px; }
+      .presets { position: relative; width: max-content; margin: 20px auto 0; padding: 6px; display: flex; gap: 4px; border-radius: 22px; background: var(--pill); }
+      .preset { width: 60px; height: 46px; padding: 0; display: grid; place-items: center; border-radius: 16px; color: var(--soft); transition: background .2s, color .2s; }
+      .preset:hover { color: var(--ink); }
+      .preset[aria-pressed=true] { background: var(--key); color: var(--blue); }
+
+      footer { color: var(--soft); padding: 88px 24px 40px; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+      footer img { width: 104px; height: 104px; }
+      .main { padding: 14px 24px; border-radius: 16px; background: var(--amber); color: #01060e; font-weight: 600; }
+      .main:hover { background: #ffc52e; text-decoration: none; }
+      footer p { margin-top: 48px; font-size: 15px; display: flex; gap: 28px; }
+      #pause { position: absolute; right: 12px; bottom: 8px; z-index: 50; }
+      .round { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 22px; color: var(--soft); }
+      .round:hover { background: var(--pill); color: var(--ink); }
+      .cut * { transition: none !important; }
+      .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      @media (max-width: 600px) { #hero .keys { padding: 28px 0 40px; } #day::before { margin-bottom: 88px; } #spaces { padding-top: 88px; } }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+    <script>
+      // Before the first paint, so nothing jumps or flashes.
+      let k = 1, half = 720 // how much scenes are scaled, and how far they reach to each side at that scale
+
+      function measure() {
+        k = Math.max(.43, Math.min(.95, innerWidth / 1440 * .82, (innerHeight - 335) / 600)) // the first scene fits below the tagline
+        half = innerWidth / 2 / k
+        document.documentElement.style.setProperty('--k', k)
+      }
+      measure()
+      addEventListener('resize', measure)
+      try { document.documentElement.dataset.theme = localStorage['skytiles-theme'] ?? '' } catch {}
+    </script>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#f6c98f" /><stop offset="1" stop-color="#ef9f7a" /></linearGradient>
+        <clipPath id="tile"><rect width="64" height="64" rx="15" /></clipPath>
+      </defs>
+      <symbol id="i-cal" viewBox="0 0 64 64"><g clip-path="url(#tile)"><path fill="#fff" d="M0 0h64v64H0z" /><path fill="#e5484d" d="M0 0h64v18H0z" /><path stroke="#5f7489" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 11.5" d="M15 30h36M15 41h36M15 52h24" /></g></symbol>
+      <symbol id="i-note" viewBox="0 0 64 64"><g clip-path="url(#tile)"><path fill="#fff" d="M0 0h64v64H0z" /><path fill="#ffd23f" d="M0 0h64v18H0z" /><path stroke="#c3cfdb" stroke-width="4" stroke-linecap="round" d="M13 31h38M13 42h38M13 53h22" /></g></symbol>
+      <symbol id="i-web" viewBox="0 0 64 64"><g clip-path="url(#tile)"><path fill="#fff" d="M0 0h64v64H0z" /><circle cx="32" cy="32" r="25" fill="#2f8fe0" /><path fill="#e5484d" d="M48 16L36.2 36.2 27.8 27.8z" /><path fill="#fff" d="M16 48l20.2-11.8-8.4-8.4z" /></g></symbol>
+      <symbol id="i-pics" viewBox="0 0 64 64"><g clip-path="url(#tile)"><path fill="url(#dusk)" d="M0 0h64v64H0z" /><circle cx="44" cy="20" r="8" fill="#fff4df" /><path fill="#5e8fa8" d="M0 40h64v24H0z" /><path fill="#3e5b52" d="M0 26c14-3 24 10 38 16L22 58 0 60z" /></g></symbol>
+      <symbol id="i-plan" viewBox="0 0 64 64"><g clip-path="url(#tile)"><path fill="#2f6fc4" d="M0 0h64v64H0z" /><path fill="none" stroke="#fff" stroke-width="3.5" d="M13 14h38v36H13zM32 14v14M13 32h9M32 32h19M38 32v7" /></g></symbol>
+
+      <symbol id="coast" viewBox="0 0 680 408" preserveAspectRatio="xMidYMid slice">
+        <path fill="#f6d9b8" d="M0 0h680v408H0z" /><path fill="#f2cba4" d="M0 140c120-20 260 10 400-8 120-14 200 4 280-6v78H0z" /><circle cx="488" cy="128" r="40" fill="#fff4df" />
+        <path fill="#5e8fa8" d="M0 200h680v208H0z" /><path fill="#528299" d="M0 240h680v168H0z" /><path fill="#3e5b52" d="M0 78c70-16 132 10 200 50 50 28 100 56 152 78l-84 62L0 300z" /><path fill="#33493f" d="M0 132c60-10 112 16 168 52 36 24 68 52 100 84L0 300z" />
+        <path fill="#eaf4f6" d="M0 246c116-14 222 16 330 60 94 38 210 58 350 66v36H0z" /><path fill="#e3c79c" d="M0 262c112-12 216 18 324 60 96 38 214 60 356 68v18H0z" />
+      </symbol>
+      <symbol id="plan" viewBox="80 14 540 376">
+        <path fill="none" style="stroke: var(--draw)" stroke-width="7" stroke-linecap="square" d="M120 48h440v308H400M340 356H120V48M320 48v82M320 180v36M120 216h70M240 216h320M430 216v46M430 312v44" />
+        <path fill="none" style="stroke: var(--soft)" stroke-width="2.5" d="M320 130h-50a50 50 0 0 0 50 50M190 216v-50a50 50 0 0 1 50 50M430 262h50a50 50 0 0 1-50 50M340 356v-60a60 60 0 0 1 60 60M144 66h104v76H144zM144 90h104M356 66h150v44H356zM412 134h38a20 20 0 0 1 0 40h-38a20 20 0 0 1 0-40M140 312h150v28H140zM520 236a20 20 0 0 1 20 20v60a20 20 0 0 1-40 0v-60a20 20 0 0 1 20-20" />
+      </symbol>
+      <symbol id="cal" viewBox="0 0 640 400">
+        <path style="fill: var(--draw)" d="M44 34h150a7 7 0 0 1 0 14H44a7 7 0 0 1 0-14" /><path style="stroke: var(--grid)" stroke-width="2" d="M37 82h566M37 154h566M37 226h566M37 298h566M37 370h566M37 82v288M118 82v288M199 82v288M280 82v288M361 82v288M442 82v288M523 82v288M603 82v288" />
+        <path style="stroke: var(--blue)" stroke-width="16" stroke-linecap="round" d="M135 130h46M378 202h128" /><path stroke="#ffb703" stroke-width="16" stroke-linecap="round" d="M216 274h46M54 202h46" /><path stroke="#3e8f6f" stroke-width="16" stroke-linecap="round" d="M297 346h128" />
+      </symbol>
+      <symbol id="hand" viewBox="0 0 22 26"><path fill="#01060e" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" d="M2 2v18.5l5-4.5 3.2 7.5 3.6-1.5-3.2-7.4H17z" /></symbol>
+    </svg>
+
+    <main>
+      <section id="hero" aria-labelledby="tagline">
+        <header><a href="#hero"><img src="icon.png" alt="" width="40" height="40" />SkyTiles</a><a href="https://github.com/avyayrkashyap/skytiles">GitHub</a><button id="theme" class="round" aria-label="Dark mode"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path /></svg></button></header>
+        <h1 id="tagline">Go straight to the window you want</h1>
+        <div class="keys" role="img" aria-label="Hold Option and press Tab">
+          <div class="key right" data-key="option"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h5.5L14 15h6M13.5 3H20" /></svg>option</div>
+          <div class="key" data-key="tab"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h13.5M10.5 4l5 5-5 5M20 3v12" /></svg>tab</div>
+        </div>
+        <p class="hidden">Each press of Tab shows the next app's windows. Drag windows onto the plus to put them in a Space, and let go of Option to open them side by side.</p>
+        <div class="scene" style="--high: 640" aria-hidden="true">
+          <div class="world">
+            <div class="row">
+              <div class="pill"><div class="tile" data-app="cal"></div><div class="tile" data-app="note"></div><div class="tile" data-app="pics"></div><div class="tile" data-app="plan"></div></div>
+              <div class="pill"><div class="tile space gone"></div><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div>
+            </div>
+            <div class="desk"></div>
+          </div>
+        </div>
+        <button id="pause" class="round"><svg width="16" height="16" fill="currentColor"><path /></svg></button>
+      </section>
+
+      <div id="day">
+        <section id="exact" aria-labelledby="exact-title">
+          <h2 id="exact-title">Pick the exact window</h2>
+          <div class="keys" role="img" aria-label="Keep holding Option, press the down arrow, then the left or right arrow">
+            <div class="key right" data-key="option"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h5.5L14 15h6M13.5 3H20" /></svg>option</div>
+            <div class="key arrow" data-key="down"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3v15M5 12.5l6 6 6-6" /></svg></div>
+            <div class="key arrow" data-key="right"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11h15M12.5 5l6 6-6 6" /></svg></div>
+          </div>
+          <p class="hidden">Safari is picked in the row of apps, and its three windows stand side by side. The arrow keys move a blue frame between them, and letting go of Option opens the one inside it.</p>
+          <div class="scene" style="--high: 660" aria-hidden="true">
+            <div class="world">
+              <div class="row">
+                <div class="pill"><div class="tile" data-app="cal"></div><div class="tile" data-app="note"></div><div class="tile picked" data-app="web"></div><div class="tile" data-app="pics"></div><div class="tile" data-app="plan"></div></div>
+                <div class="pill"><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="spaces" aria-labelledby="spaces-title">
+          <h2 id="spaces-title">Keep windows together in a Space</h2>
+          <p class="hidden">Drag windows onto the plus. Each one you add rearranges the others. The buttons below change the layout.</p>
+          <div class="scene" style="--high: 640" aria-hidden="true">
+            <div class="world">
+              <div class="row on"><div class="pill"><div class="tile space gone"></div><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div></div>
+              <div class="desk"></div>
+            </div>
+          </div>
+          <div class="presets" role="group" aria-label="Layouts">
+            <button class="preset" data-layout="2" aria-label="Halves"><svg width="30" height="20" viewBox="0 0 36 24" fill="currentColor"><rect width="17" height="24" rx="4" /><rect x="19" width="17" height="24" rx="4" /></svg></button>
+            <button class="preset" data-layout="3" aria-label="Thirds"><svg width="30" height="20" viewBox="0 0 36 24" fill="currentColor"><rect width="10.7" height="24" rx="3.5" /><rect x="12.7" width="10.6" height="24" rx="3.5" /><rect x="25.3" width="10.7" height="24" rx="3.5" /></svg></button>
+            <button class="preset" data-layout="1+2" aria-label="Half and two quarters"><svg width="30" height="20" viewBox="0 0 36 24" fill="currentColor"><rect width="17" height="24" rx="4" /><rect x="19" width="17" height="11" rx="3.5" /><rect x="19" y="13" width="17" height="11" rx="3.5" /></svg></button>
+            <button class="preset" data-layout="4" aria-label="Quarters"><svg width="30" height="20" viewBox="0 0 36 24" fill="currentColor"><rect width="17" height="11" rx="3.5" /><rect x="19" width="17" height="11" rx="3.5" /><rect y="13" width="17" height="11" rx="3.5" /><rect x="19" y="13" width="17" height="11" rx="3.5" /></svg></button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <img src="icon.png" alt="" />
+      <a class="main" href="https://github.com/avyayrkashyap/skytiles">Get the code on GitHub</a>
+      <p><span>© 2026 Avyay</span><a href="https://www.avyayrk.com">avyayrk.com</a></p>
+    </footer>
+
+    <script src="scenes.js"></script>
+  </body>
+</html>
