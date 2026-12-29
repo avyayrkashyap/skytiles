@@ -13,7 +13,7 @@ let showing = false // on screen, maybe before there is anything to select
 let last = null // the place in the row that was drawn last, to tell which way the person moved
 let landing = false // Option was let go, and windows are gliding to their real place
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-let drag = null // { win, ghost, to } while a window is being dragged
+let drag = null // { win, ghost, target, over } while a window is being dragged. Over: the window of its Space it would swap with
 
 // Where a window stands, by how far it is from the front one. Values from the Paper design.
 const FRONT = { x: 0, k: 1, tilt: 0, z: 9, o: 1 }
@@ -37,15 +37,16 @@ function place(i, front, count) {
 const fit = ({ width, height }) => Math.min(680 / width, 440 / height)
 
 // An app's windows stand around the one that is selected. A Space's are where they will be on the display, only smaller.
-function spot(entry, i, front) {
+// Seat: whose place it has there. Its own, unless it is about to swap.
+function spot(entry, i, front, seat) {
   const { area, frames, windows } = entry
   if (!frames) {
     const k = Math.min(1, fit(windows[i]))
     return { ...place(i, front, windows.length), y: 0, w: windows[i].width * k, h: windows[i].height * k, r: windows[i].corner * k }
   }
-  const f = frames[i], k = fit(area)
+  const f = frames[seat], k = fit(area)
   return { x: (f.x + f.width / 2 - area.x - area.width / 2) * k, y: (f.y + f.height / 2 - area.y - area.height / 2) * k,
-    w: f.width * k, h: f.height * k, r: windows[i].corner * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - i, o: 1 }
+    w: f.width * k, h: f.height * k, r: windows[i].corner * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - seat, o: 1 }
 }
 
 const SLIDE = 480 // how far windows travel when another app or Space is selected
@@ -91,21 +92,23 @@ function windowNode(w) {
 
 const FADE = 220
 
-function wisps() {
-  const node = $('wisps').content.firstElementChild.cloneNode(true)
-  node.style.setProperty('--phase', `${Math.random() * -9}s`) // or those of several windows would move as one
+// This app's icon, playing with the icon of the one whose window is expected.
+function skylight(pid) {
+  const node = $('skylight').content.firstElementChild.cloneNode(true)
+  node.style.setProperty('--wait', `${.12 + Math.random() * .2}s`) // or those of several windows would move as one
+  if (icons.has(pid)) node.lastChild.replaceChildren(iconOf(pid))
   return node
 }
 
-// A window's picture, or wisps while that is on its way, or its app's icon if it won't come. What was there makes way softly.
+// A window's picture, or the skylight while that is on its way, or its app's icon if it won't come. What was there makes way softly.
 function fillPicture(node, w) {
-  const shot = shots.get(w.id), kind = shot ? 'shot' : w.parked || missed.has(w.id) ? 'icon' : 'wisps'
+  const shot = shots.get(w.id), kind = shot ? 'shot' : w.parked || missed.has(w.id) ? 'icon' : 'skylight'
   const picture = node.querySelector('.picture'), old = picture.lastChild
   if (shot ? old === shot : old?.className === kind) return
-  const next = shot ?? (kind === 'wisps' ? wisps() : Object.assign(iconOf(w.pid), { className: kind }))
+  const next = shot ?? (kind === 'skylight' ? skylight(w.pid) : Object.assign(iconOf(w.pid), { className: kind }))
   picture.append(next)
   if (!old) return
-  if (old.className === 'wisps') old.animate({ opacity: 0 }, FADE)
+  if (old.className === 'skylight') old.animate({ opacity: 0, transform: still.matches ? 'none' : 'scale(1.4)' }, FADE)
   next.animate({ opacity: [0, 1] }, FADE).onfinish = () => { while (next.previousSibling) next.previousSibling.remove() }
 }
 
@@ -151,7 +154,6 @@ function render() {
 
   const name = current.name ?? [...new Set(windows.map(w => w.app))].join(', ')
   if ($('name').textContent !== name) $('name').replaceChildren(el('span', {}, name)) // a new node, so it fades in
-  $('name').style.top = `${Math.min($('apps').offsetTop + 12, 238)}px` // with few apps the column starts low, where the side windows are
 
   const steps = last === null ? 0 : (at - last + row.length) % row.length
   // Down the row, windows come in from below. One step can wrap round the end, and still counts as going that way.
@@ -161,8 +163,10 @@ function render() {
   $('none')?.remove()
   const onStage = new Map([...$('stage').children].map(node => [Number(node.dataset.id), node]))
   for (const [id, node] of onStage) if (!node.leaving && !windows.some(w => w.id === id)) leave(node, slide)
+  const from = drag ? windows.findIndex(w => w.id === drag.win.id) : -1
+  const seat = i => from < 0 || drag.over === null ? i : i === from ? drag.over : i === drag.over ? from : i
   windows.forEach((w, i) => {
-    const p = spot(current, i, win)
+    const p = spot(current, i, win, seat(i))
     const known = onStage.get(w.id) // still here, or on its way out: it turns around from where it is
     const node = known ?? windowNode(w)
     clearTimeout(node.leaving)
@@ -182,7 +186,7 @@ function render() {
   }
 }
 
-// Dragging a window onto the plus or a Space, or from a Space back onto the apps.
+// Dragging a window onto the plus or a Space. From a Space also back onto the apps, or onto another of its windows.
 let pressed = null // where the button went down, until it moves far enough to be a drag
 
 function targetAt(x, y) {
@@ -192,14 +196,29 @@ function targetAt(x, y) {
   return selection.row[selection.at].pids ? node?.closest('#apps') : null
 }
 
+// The window that the dragged one would swap with. By the places in the layout, because the windows themselves are moving.
+function overAt(x, y) {
+  const { windows, frames, area, front } = selection.row[selection.at]
+  const from = windows.findIndex(w => w.id === drag.win.id)
+  if (!frames || from < 0) return null
+  const desk = $('desk').getBoundingClientRect(), k = fit(area)
+  const dx = (x - desk.x - desk.width / 2) / k + area.x + area.width / 2, dy = (y - desk.y - desk.height / 2) / k + area.y + area.height / 2
+  const edge = 4 // half the gap between places, so that crossing it doesn't count as leaving
+  const inside = f => dx > f.x - edge && dx < f.x + f.width + edge && dy > f.y - edge && dy < f.y + f.height + edge
+  if (inside(frames[from])) return null
+  const here = windows.map((_, i) => i).filter(i => inside(frames[i]))
+  return here.includes(front) ? front : here[0] ?? null // the one on top
+}
+
 function startDrag(node, win) {
   const ghost = el('div', { id: 'ghost' }, node.querySelector('.picture').cloneNode(true))
   ghost.style.cssText = node.style.cssText
   document.body.append(ghost)
-  drag = { win, ghost, target: null }
+  drag = { win, ghost, target: null, over: null }
   window.skytiles.drag(true)
+  const { pids, windows } = selection.row[selection.at]
   $('note').textContent = win.fullscreen ? `${win.title || win.app} is full screen, so it can't join a Space. Take it out of full screen first.`
-    : selection.row[selection.at].pids ? 'Drop it on your apps to take it out of this Space.' : ''
+    : !pids ? '' : windows.length > 1 ? 'Drop it on another window to swap them, or on your apps to take it out of this Space.' : 'Drop it on your apps to take it out of this Space.'
   render()
 }
 
@@ -220,6 +239,8 @@ addEventListener('pointermove', e => {
   if (!drag && pressed?.win && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 4) startDrag(pressed.node, pressed.win)
   if (!drag) return
   drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`
+  const over = overAt(e.clientX, e.clientY)
+  if (over !== drag.over) { drag.over = over; render() } // before the target lights up: drawing puts that out
   const target = targetAt(e.clientX, e.clientY)
   drag.target?.classList.remove('over')
   target?.classList.add('over')
@@ -230,11 +251,12 @@ addEventListener('pointerup', e => {
   const wasPressed = pressed
   pressed = null
   if (drag) {
-    const target = targetAt(e.clientX, e.clientY)
-    if (target) window.skytiles.drop(drag.win.id, target.dataset.to === 'new' ? 'new' : target.dataset.to ? Number(target.dataset.to) : null)
+    const target = targetAt(e.clientX, e.clientY), over = overAt(e.clientX, e.clientY)
+    if (over !== null) window.skytiles.swap(drag.win.id, selection.row[selection.at].windows[over].id)
+    else if (target) window.skytiles.drop(drag.win.id, target.dataset.to === 'new' ? 'new' : target.dataset.to ? Number(target.dataset.to) : null)
     endDrag()
     window.skytiles.drag(false)
-    render()
+    if (over === null) render() // after a swap, the answer does it. Until then they would start to go back
   } else if (wasPressed && selection) {
     const tile = e.target.closest('.tile')
     const layout = e.target.closest('.layout')
@@ -263,7 +285,7 @@ window.skytiles.onApps(apps => {
 window.skytiles.onOpen(() => {
   showing = true
   if (selection) arrive()
-  else document.body.append(el('div', { id: 'waiting' }, wisps()))
+  else document.body.append(el('div', { id: 'waiting' }, skylight()))
 })
 window.skytiles.onSelect(next => {
   const late = showing && next && !selection

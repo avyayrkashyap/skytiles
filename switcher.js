@@ -39,6 +39,12 @@ function put(spaces, { id, pid }, to) {
     .filter(s => s.windows.length)
 }
 
+// Pure: two windows of the same Space trade places. Its layout stays.
+function swap(spaces, a, b) {
+  const other = { [a]: b, [b]: a }
+  return spaces.map(s => ({ ...s, windows: s.windows.map(w => s.windows.find(v => v.id === other[w.id]) ?? w) }))
+}
+
 // Pure: the places of a layout in an area: columns, two by two, or a half with two quarters beside it.
 // ponytail: always columns, also on a display that stands upright. Swap the two if anyone uses one.
 function places(layout, area) {
@@ -190,7 +196,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
     }
   }
 
-  // Also when the app list isn't there yet: the overlay shows wisps until it is.
+  // Also when the app list isn't there yet: the overlay shows the skylight until it is.
   function show() {
     const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     overlay.setBounds(bounds)
@@ -351,6 +357,14 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
     select({ row, at, win: row[at].windows.findIndex(w => w.id === id) })
   })
 
+  ipcMain.on('swap', (_, { a, b }) => {
+    if (!state) return
+    spaces = swap(spaces, a, b)
+    save()
+    askGroups() // their order says which is on top, when there are more windows than places
+    select({ ...state, row: rowNow() })
+  })
+
   createInterface({ input: helper.stdout }).on('line', line => {
     const m = JSON.parse(line)
     if (m.list) onList(m.list)
@@ -387,4 +401,4 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
   }
 }
 
-module.exports = { startSwitcher, wasStopped, move, put, places, rowOf }
+module.exports = { startSwitcher, wasStopped, move, put, swap, places, rowOf }
