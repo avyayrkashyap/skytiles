@@ -1,4 +1,4 @@
-// Option+Tab: a row of apps and Spaces, and under it the windows of the selected one.
+// Option+Tab: a column of apps and Spaces, called the row in here, and beside it the windows of the selected one.
 // A Space is a group of windows the person dragged together. They always appear together, side by side.
 const { app, BrowserWindow, globalShortcut, ipcMain, screen } = require('electron')
 const { spawn } = require('node:child_process')
@@ -14,20 +14,15 @@ const GAP = 8 // points between the windows of a Space, as in macOS's own tiling
 const LAYOUTS = [2, 3, '1+2', 4] // halves, thirds, a half and two quarters, quarters. In the order of the icons in overlay.html.
 const SETTLE = 700 // ms for Stage Manager to finish moving windows before they are photographed
 
-// Pure: takes { row, at, win, zone } and a key, returns the new selection. A Space is selected as a whole:
-// down goes to its layouts, not its windows.
+// Pure: takes { row, at, win } and a key, returns the new selection. Up and down move along the apps and Spaces, left and
+// right along an app's windows.
 function move(s, key) {
   const step = (i, by, n) => (i + by + n) % n
-  const windows = s.row[s.at].windows.length
-  const below = s.row[s.at].pids ? 'layouts' : 'windows'
-  const along = by => ({ ...s, zone: 'row', win: 0, at: step(s.at, by, s.row.length) })
-  if (key === 'tab') return along(1)
-  if (key === 'back') return along(-1)
-  if (key === 'down') return windows ? { ...s, zone: below } : s
-  if (key === 'up') return { ...s, zone: 'row', win: 0 }
-  if (s.zone === 'layouts') return s // left and right change the Space itself: see press
-  const by = key === 'right' ? 1 : -1
-  return s.zone === 'row' ? along(by) : { ...s, win: step(s.win, by, windows) }
+  const along = { tab: 1, down: 1, back: -1, up: -1 }[key]
+  if (along) return { ...s, at: step(s.at, along, s.row.length), win: 0 }
+  const { pids, windows } = s.row[s.at]
+  if (pids || !windows.length) return s // a Space is selected as a whole, and left and right change its layout: see press
+  return { ...s, win: step(s.win, key === 'right' ? 1 : -1, windows.length) }
 }
 
 // Pure: puts a window in the Space at index `to` (spaces.length makes a new one), or in none if `to` is null.
@@ -110,8 +105,8 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
 
   let state = null // the selection while open
   let queued = null // keys pressed before the app list arrived; null when closed
-  let dragging = false, letGo = false // letting go of Option during a drag waits for the drop
-  let showTimer, settleTimer, landTimer, backdropId
+  let dragging = false, letGo = false // letting go of Option during a drag waits for the drop, and before the app list for the list
+  let showTimer, riseTimer, settleTimer, landTimer, backdropId
   let stageTimers = [], stagedAt = 0
   let apps = [] // from the latest list
   let frontId // the front window in the latest list
@@ -172,33 +167,46 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
   }
 
   function press(key) {
-    if (state?.zone === 'layouts' && (key === 'left' || key === 'right')) {
-      setLayout(LAYOUTS.at((LAYOUTS.indexOf(state.row[state.at].layout) + (key === 'right' ? 1 : -1)) % LAYOUTS.length))
+    const entry = state?.row[state.at]
+    if (entry?.pids && (key === 'left' || key === 'right')) {
+      setLayout(LAYOUTS.at((LAYOUTS.indexOf(entry.layout) + (key === 'right' ? 1 : -1)) % LAYOUTS.length))
     } else if (state) {
       select(move(state, key))
-    } else if (queued) {
+    } else if (queued && !letGo) {
       queued.push(key)
     } else {
       hide() // it may still be on its way out
-      queued = [key]
-      for (const [shortcut, name] of Object.entries(OPEN_KEYS)) {
-        globalShortcut.register(shortcut, () => name === 'escape' ? close() : press(name))
+      const waiting = queued // let go before the list came, and pressed again
+      queued = [...waiting ?? [], key]
+      letGo = false
+      if (!waiting) {
+        for (const [shortcut, name] of Object.entries(OPEN_KEYS)) {
+          globalShortcut.register(shortcut, () => name === 'escape' ? close() : press(name))
+        }
+        ask('list')
       }
-      // Answered in order, so "released" can't arrive before the list it applies to.
-      ask('list')
       ask('release')
       showTimer = setTimeout(show, QUICK_TAP)
     }
   }
 
+  // Also when the app list isn't there yet: the overlay shows wisps until it is.
   function show() {
-    if (!state) { if (queued) showTimer = setTimeout(show, 10); return }
     const { bounds } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     overlay.setBounds(bounds)
     overlay.webContents.setZoomFactor(Math.min(bounds.width / 1440, bounds.height / 900)) // the size it was designed at
     overlay.setIgnoreMouseEvents(false)
+    draw('open')
+    rise(0)
     overlay.showInactive()
     ask(`mouse ${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`)
+  }
+
+  // The blur and everything on it come in softly.
+  function rise(opacity) {
+    if (overlay.isDestroyed()) return
+    overlay.setOpacity(opacity)
+    if (opacity < 1) riseTimer = setTimeout(rise, 16, opacity > .95 ? 1 : opacity + (1 - opacity) * .3)
   }
 
   function finish() {
@@ -210,6 +218,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
   }
 
   function hide() {
+    clearTimeout(riseTimer)
     clearTimeout(landTimer)
     draw('select', null)
     if (overlay.isDestroyed()) return
@@ -224,6 +233,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
 
   // Once the pictures cover the real windows, fading the overlay only takes away the blur.
   function fade(opacity) {
+    clearTimeout(riseTimer)
     if (opacity <= 0 || overlay.isDestroyed()) return hide()
     overlay.setOpacity(opacity)
     landTimer = setTimeout(fade, 16, opacity - .2)
@@ -247,10 +257,12 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
       for (const w of a.windows) Object.assign(w, { pid: a.pid, app: a.name, used: lastUsed.get(w.id) })
       a.windows.sort(latestFirst)
     }
-    if (queued && !state && apps.length) {
+    if (queued && !state) {
+      if (!apps.length) return close() // nothing to switch to
       const row = rowNow()
       const at = ours ? row.length - 1 : Math.max(0, row.findIndex(e => e.windows.includes(front))) // the first one, unless it is in a fresh Space
-      select(queued.reduce(move, { row, at, win: 0, zone: 'row' }))
+      select(queued.reduce(move, { row, at, win: 0 }))
+      if (letGo) onReleased(true)
     }
     // Only for the switcher, never while the person just works. The selected windows first, because they are in sight.
     // Parked windows can only be photographed tiny or not at all, so they keep the picture from when they were on stage.
@@ -276,7 +288,13 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
     overlay.webContents.sendInputEvent({ type, x: Math.round(x - left), y: Math.round(y - top), button: 'left', clickCount: 1 })
   }
 
-  function onReleased() {
+  function onReleased(late) {
+    if (queued && !state) { // out of the way at once. The switch follows when the list is there
+      letGo = true
+      clearTimeout(showTimer)
+      clearTimeout(landTimer)
+      return fade(Math.min(.8, overlay.getOpacity()))
+    }
     if (!state) return
     if (dragging) { letGo = true; return }
     const entry = state.row[state.at]
@@ -290,7 +308,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
     }
     ask('stage') // now, while the overlay still covers the desktop
     // The switch has happened underneath. A full screen or parked window has no place here to glide to.
-    if (!win || win.fullscreen || win.parked || !overlay.isVisible()) return hide()
+    if (late || !win || win.fullscreen || win.parked || !overlay.isVisible()) return hide()
     overlay.setIgnoreMouseEvents(true)
     const going = entry.pids ? entry.windows.map((w, i) => [w.id, entry.frames[i]]) : [[win.id, win]]
     draw('land', { going, bounds: overlay.getBounds() })
@@ -298,7 +316,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
   }
 
   ipcMain.on('pick', (_, { at, win }) => {
-    if (state) select({ ...state, at, win: win ?? 0, zone: win === undefined ? 'row' : 'windows' })
+    if (state) select({ ...state, at, win: win ?? 0 })
   })
   ipcMain.on('arrange', (_, name) => setLayout(LAYOUTS.find(l => String(l) === name)))
   ipcMain.on('drag', (_, on) => {
@@ -330,7 +348,7 @@ async function startSwitcher({ onProblem, onDid, hideOthers: hiding }) {
       : e.pids && e.windows.some(w => w.id !== id && before.windows.some(b => b.id === w.id)))
     if (same >= 0) return select({ ...state, row, at: same, win: Math.min(state.win, Math.max(0, row[same].windows.length - 1)) })
     const at = row.findIndex(e => e.windows.some(w => w.id === id))
-    select({ row, at, win: row[at].windows.findIndex(w => w.id === id), zone: 'row' })
+    select({ row, at, win: row[at].windows.findIndex(w => w.id === id) })
   })
 
   createInterface({ input: helper.stdout }).on('line', line => {

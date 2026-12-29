@@ -6,18 +6,21 @@ const el = (tag, props, ...children) => {
 }
 
 const icons = new Map() // pid -> image, sent once per app
-const shots = new Map() // window id -> latest picture. Kept in memory only.
+const shots = new Map() // window id -> latest picture, ready to show. Kept in memory only.
+const missed = new Set() // windows that couldn't be photographed
 let selection = null
+let showing = false // on screen, maybe before there is anything to select
 let last = null // the place in the row that was drawn last, to tell which way the person moved
 let landing = false // Option was let go, and windows are gliding to their real place
+const still = matchMedia('(prefers-reduced-motion: reduce)')
 let drag = null // { win, ghost, to } while a window is being dragged
 
 // Where a window stands, by how far it is from the front one. Values from the Paper design.
 const FRONT = { x: 0, k: 1, tilt: 0, z: 9, o: 1 }
 const SIDE = [
-  { x: 522, k: .409, tilt: 34, z: 5, o: 1 },
-  { x: 596, k: .356, tilt: 34, z: 4, o: 1 },
-  { x: 596, k: .32, tilt: 34, z: 3, o: 0 },
+  { x: 478, k: .409, tilt: 34, z: 5, o: 1 },
+  { x: 522, k: .356, tilt: 34, z: 4, o: 1 },
+  { x: 522, k: .32, tilt: 34, z: 3, o: 0 },
 ]
 
 // Windows after the front one wait on the right, the rest on the left. With an odd one out, the left gets it.
@@ -46,7 +49,6 @@ function spot(entry, i, front) {
 }
 
 const SLIDE = 480 // how far windows travel when another app or Space is selected
-const CENTRE = 480 // the middle of the stage, from the top
 
 function stand(node, p) {
   node.at = p
@@ -56,7 +58,7 @@ function stand(node, p) {
 
 function leave(node, slide) {
   node.classList.add('leaving')
-  stand(node, { ...node.at, x: node.at.x - slide, z: 0, o: 0 })
+  stand(node, { ...node.at, y: node.at.y - slide, z: 0, o: 0 })
   node.leaving = setTimeout(() => node.remove(), slide ? 300 : 0)
 }
 
@@ -87,11 +89,29 @@ function windowNode(w) {
   return node
 }
 
+const FADE = 220
+
+function wisps() {
+  const node = $('wisps').content.firstElementChild.cloneNode(true)
+  node.style.setProperty('--phase', `${Math.random() * -9}s`) // or those of several windows would move as one
+  return node
+}
+
+// A window's picture, or wisps while that is on its way, or its app's icon if it won't come. What was there makes way softly.
 function fillPicture(node, w) {
-  const src = shots.get(w.id) ?? icons.get(w.pid) ?? ''
-  const picture = node.querySelector('.picture')
-  if (picture.firstChild?.src === src && src) return
-  picture.replaceChildren(el('img', { className: shots.has(w.id) ? 'shot' : 'icon', src, alt: '' }))
+  const shot = shots.get(w.id), kind = shot ? 'shot' : w.parked || missed.has(w.id) ? 'icon' : 'wisps'
+  const picture = node.querySelector('.picture'), old = picture.lastChild
+  if (shot ? old === shot : old?.className === kind) return
+  const next = shot ?? (kind === 'wisps' ? wisps() : Object.assign(iconOf(w.pid), { className: kind }))
+  picture.append(next)
+  if (!old) return
+  if (old.className === 'wisps') old.animate({ opacity: 0 }, FADE)
+  next.animate({ opacity: [0, 1] }, FADE).onfinish = () => { while (next.previousSibling) next.previousSibling.remove() }
+}
+
+// When the overlay opens, or when the app list is late and comes after that.
+function arrive(late) {
+  $('switcher').animate({ transform: [still.matches ? 'none' : 'scale(.97)', 'none'], opacity: [late ? 0 : 1, 1] }, { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' })
 }
 
 function render() {
@@ -103,9 +123,9 @@ function render() {
     $('stage').replaceChildren()
     return
   }
-  const { row, at, win, zone } = selection
-  const current = row[at]
-  $('switcher').className = zone === 'row' ? '' : 'below'
+  const { row, at, win } = selection
+  const current = row[at], { windows } = current
+  $('switcher').className = ''
   $('switcher').classList.toggle('dragging', !!drag)
   $('switcher').classList.toggle('in-space', !!current.pids)
   if (current.pids) {
@@ -129,12 +149,15 @@ function render() {
   tiles($('apps'), row.filter(e => !e.fresh))
   tiles($('making'), row.filter(e => e.fresh)) // a new Space takes the plus's place, and the plus moves over
 
+  const name = current.name ?? [...new Set(windows.map(w => w.app))].join(', ')
+  if ($('name').textContent !== name) $('name').replaceChildren(el('span', {}, name)) // a new node, so it fades in
+  $('name').style.top = `${Math.min($('apps').offsetTop + 12, 238)}px` // with few apps the column starts low, where the side windows are
+
   const steps = last === null ? 0 : (at - last + row.length) % row.length
-  // One step can wrap round the end of the row, and still counts as going that way.
+  // Down the row, windows come in from below. One step can wrap round the end, and still counts as going that way.
   const slide = SLIDE * (steps === 1 ? 1 : steps === row.length - 1 ? -1 : Math.sign(steps && at - last))
   last = at
 
-  const { windows } = current
   $('none')?.remove()
   const onStage = new Map([...$('stage').children].map(node => [Number(node.dataset.id), node]))
   for (const [id, node] of onStage) if (!node.leaving && !windows.some(w => w.id === id)) leave(node, slide)
@@ -148,7 +171,7 @@ function render() {
     node.dataset.win = i
     fillPicture(node, w)
     if (!known) {
-      stand(node, { ...p, x: p.x + slide, o: slide ? 0 : p.o })
+      stand(node, { ...p, y: p.y + slide, o: slide ? 0 : p.o })
       $('stage').append(node)
       node.offsetWidth // draw it there first, so the next line animates
     }
@@ -237,13 +260,37 @@ window.skytiles.onApps(apps => {
   const open = new Set(apps.flatMap(a => a.windows.map(w => w.id)))
   for (const id of shots.keys()) if (!open.has(id)) shots.delete(id)
 })
-window.skytiles.onSelect(next => { selection = next; render() })
-window.skytiles.onShot(({ shot, image }) => { shots.set(shot, image); if (selection && !landing) render() })
+window.skytiles.onOpen(() => {
+  showing = true
+  if (selection) arrive()
+  else document.body.append(el('div', { id: 'waiting' }, wisps()))
+})
+window.skytiles.onSelect(next => {
+  const late = showing && next && !selection
+  selection = next
+  showing &&= !!next
+  render()
+  const waiting = $('waiting')
+  if (!next) waiting?.remove()
+  if (!late) return
+  arrive(true)
+  waiting.animate({ opacity: 0 }, FADE).onfinish = () => waiting.remove()
+})
+window.skytiles.onShot(async ({ shot, image }) => {
+  const img = el('img', { className: 'shot', src: image ?? '', alt: '' })
+  // Decoded first, or it could hold up a frame in the middle of a slide. That fails if there is no image.
+  try { await img.decode(); shots.set(shot, img) } catch { missed.add(shot) }
+  const node = $('stage').querySelector(`[data-id="${shot}"]`)
+  const w = selection?.row[selection.at].windows.find(w => w.id === shot)
+  if (node && w) fillPicture(node, w)
+})
 window.skytiles.onLand(({ going, bounds }) => {
   if (!selection) return
   landing = true
   $('switcher').className = 'landing'
   const zoom = bounds.width / innerWidth // screen points per CSS pixel
+  // The point that windows stand around. Not from getBoundingClientRect: the sheet may still be growing as it opens.
+  const stage = { x: (innerWidth - $('switcher').offsetWidth) / 2 + $('stage').offsetLeft, y: (innerHeight - $('switcher').offsetHeight) / 2 + $('stage').offsetTop }
   const to = new Map(going) // window id -> where it is on the display
   for (const node of $('stage').querySelectorAll('.window')) {
     const f = to.get(Number(node.dataset.id))
@@ -251,8 +298,8 @@ window.skytiles.onLand(({ going, bounds }) => {
     if (!f) { stand(node, { ...node.at, o: 0 }); continue }
     stand(node, {
       ...node.at, tilt: 0, o: 1,
-      x: (f.x + f.width / 2 - bounds.x) / zoom - innerWidth / 2,
-      y: (f.y + f.height / 2 - bounds.y) / zoom - CENTRE,
+      x: (f.x + f.width / 2 - bounds.x) / zoom - stage.x,
+      y: (f.y + f.height / 2 - bounds.y) / zoom - stage.y,
       k: f.width / zoom / node.at.w,
     })
   }

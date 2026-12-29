@@ -2,8 +2,8 @@
 // Reads one command per line on stdin and answers with one JSON object per line on stdout:
 //   list                  {"list":[{pid,name,icon?,windows:[{id,title,x,y,width,height,...}]}]}  most recent app first
 //   focus <pid> <window>  brings the window forward; window 0 just activates the app
-//   shoot <window>...     {"shot":id,"image":"data:..."} for each window that can be photographed
-//   release               {"released":true} once Option is no longer held
+//   shoot <window>...     {"shot":id,"image":"data:..."} for each window, without an image if it can't be photographed now
+//   release               {"released":true} once Option is no longer held. Doesn't wait for a slow list, and nor does "mouse"
 //   mouse <x y w h>       sends clicks in that area here as {"mouse":type,x,y}; without an area, stops (see "Mouse")
 //   groups 1,2,3 4,5      the windows in each Space, which always appear together
 //   arrange X,Y,W,H 1,x,y,w,h ...   moves and resizes windows, inside the area X,Y,W,H
@@ -526,10 +526,12 @@ static void shoot(uint32_t wid) {
         uint32_t w = wid;
         // 1 << 11 ignores clipping by the screen edge, 1 << 8 asks for full resolution
         NSArray *images = CFBridgingRelease(SLSHWCaptureWindowList(SLSMainConnectionID(), &w, 1, 1 << 11 | 1 << 8));
-        if (!images.count) return;
-        CGImageRef full = (__bridge CGImageRef)images[0];
+        CGImageRef full = (__bridge CGImageRef)images.firstObject;
         // Skip a window caught while Stage Manager is shrinking it, to keep the last good picture.
-        if (element && CGImageGetWidth(full) < real_size(element).width * scale * 0.9) return;
+        if (!full || (element && CGImageGetWidth(full) < real_size(element).width * scale * 0.9)) {
+            answer(@{ @"shot": @(wid) });       // so nobody waits for it
+            return;
+        }
         CGImageRef small = scaled(full, 1620, 1050);     // the switcher shows it at up to 680 x 440, on a Retina display
         answer(@{ @"shot": @(wid), @"image": data_url(small, NSBitmapImageFileTypeJPEG) });
         CGImageRelease(small);
@@ -538,7 +540,7 @@ static void shoot(uint32_t wid) {
 
 static void wait_for_release(void) {
     if (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskAlternate)
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ wait_for_release(); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{ wait_for_release(); });
     else answer(@{ @"released": @YES });
 }
 
@@ -643,7 +645,10 @@ int main(void) {
         char *line = NULL; size_t cap = 0; ssize_t n;
         while ((n = getline(&line, &cap, stdin)) > 0) {
             NSString *s = [[NSString stringWithUTF8String:line] stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
-            dispatch_async(dispatch_get_main_queue(), ^{ @autoreleasepool { run(s); } });
+            void (^now)(void) = ^{ @autoreleasepool { run(s); } };
+            // These two run here, because an app that hangs can hold up the main thread, and the overlay is open by then.
+            if ([s isEqual:@"release"] || [s hasPrefix:@"mouse"]) now();
+            else dispatch_async(dispatch_get_main_queue(), now);
         }
         exit(0);    // the app closed our input, so it is gone
     });
