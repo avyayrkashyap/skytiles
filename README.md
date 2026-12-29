@@ -2,8 +2,8 @@
 
 Switch between your windows on a Mac, and keep the ones you use together side by side.
 
-- **Option+Tab** moves along your apps. Press the down arrow to choose between an app's windows, and let go to switch.
-- **Spaces** are windows that open together. Drag a window onto the plus to make one.
+- **Option+Tab** moves through your apps, and so do the up and down arrows. Left and right choose between an app's windows. Let go to switch.
+- **Spaces** are windows that open together. Drag a window onto the plus to make one, and drag its windows onto each other to swap them.
 - **Focus on One Window** hides everything behind the window you're using.
 
 ## Run it

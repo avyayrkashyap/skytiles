@@ -22,6 +22,7 @@
       h1, h2 { font-weight: 600; letter-spacing: -.025em; text-align: center; text-wrap: balance; padding: 0 24px; }
       h1 { padding-top: 27px; font-size: clamp(40px, 4.6vw, 68px); line-height: 1.08; }
       h2 { font-size: clamp(32px, 3.4vw, 48px); line-height: 1.15; }
+      .sub { margin-top: 12px; padding: 0 24px; color: var(--soft); font-size: clamp(17px, 1.4vw, 20px); line-height: 1.4; text-align: center; text-wrap: balance; }
       a { color: inherit; text-decoration: none; }
       a:hover { text-decoration: underline; }
       button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
@@ -41,13 +42,14 @@
       .key svg, .tile svg, .preset svg { display: block; }
       #hero .keys { padding: 36px 0 48px; }
 
-      /* A scene is drawn 1440 wide, like the switcher itself, and scaled by --k. Its world's zero point is the middle of the top edge. */
+      /* A scene is drawn 1440 wide, like the switcher itself, and scaled by --k. Its world's zero point is the middle of the top edge.
+         On a phone it moves over by --room when the column of apps shows. */
       .scene { position: relative; height: calc(var(--high) * var(--k) * 1px); overflow-x: clip; }
-      .world { position: absolute; left: 50%; top: 0; scale: var(--k); }
-      .win, .hand, .desk { position: absolute; left: 0; top: 0; opacity: var(--o); z-index: var(--z); transition: transform var(--time) var(--ease), opacity .3s, width var(--time) var(--ease), height var(--time) var(--ease), box-shadow .2s; }
+      .world { position: absolute; left: 50%; top: 0; scale: var(--k); transition: left var(--time) var(--ease); }
+      .world:has(.row.on) { left: calc(50% + var(--room) * var(--k) * 1px); }
+      .win, .hand, .desk { position: absolute; left: 0; top: 0; opacity: var(--o); z-index: var(--z); transition: transform var(--time) var(--ease), opacity .3s, width var(--time) var(--ease), height var(--time) var(--ease); }
       .win, .desk { width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform: translate(calc(var(--x) * 1px - 50%), calc(var(--y) * 1px - 50%)) scale(var(--s)) perspective(2088px) rotateY(calc(var(--tilt) * 1deg)); }
       .win { display: flex; flex-direction: column; border-radius: 14px; overflow: hidden; background: var(--win); box-shadow: 0 0 0 1px var(--edge), 0 24px 54px var(--shade); }
-      .win.ring { box-shadow: 0 0 0 7px var(--blue), 0 24px 54px var(--shade); }
       .win::before { content: ''; flex: none; height: 32px; background: radial-gradient(circle, var(--line) 5px, #0000 5.5px) 9px 0 / 18px 32px no-repeat, radial-gradient(circle, var(--line) 5px, #0000 5.5px) 28px 0 / 18px 32px no-repeat, radial-gradient(circle, var(--line) 5px, #0000 5.5px) 47px 0 / 18px 32px no-repeat, var(--bar); }
       .win > * { flex: 1; min-height: 0; width: 100%; }
       .web::before { height: 46px; background-position: 14px 7px, 33px 7px, 52px 7px, 0 0; }
@@ -61,14 +63,16 @@
       .hand svg { display: block; width: 100%; height: 100%; }
       .hand { width: calc(28px / var(--k)); height: calc(33px / var(--k)); transform: translate(calc(var(--x) * 1px), calc(var(--y) * 1px)) scale(var(--s)); transform-origin: 0 0; }
 
-      .row { position: absolute; top: 0; translate: -50%; display: flex; gap: 8px; width: max-content; opacity: 0; transition: opacity .3s; }
-      .row.on { opacity: 1; }
-      .pill { display: flex; padding: 12px 8px; border-radius: 32px; background: var(--pill); }
-      .tile { position: relative; width: 72px; height: 72px; margin: 0 4px; display: grid; place-items: center; border-radius: 20px; transition: width .35s var(--ease), margin .35s var(--ease), opacity .2s, background .15s; }
+      .row { position: absolute; left: calc(var(--apps) * -1px); top: 320px; z-index: 8; translate: -50% -50%; display: flex; flex-direction: column; gap: 8px; }
+      .name { position: absolute; left: 0; top: 14px; z-index: 9; translate: -50%; width: 680px; font-size: max(26px, 14px / var(--k)); line-height: 32px; font-weight: 600; letter-spacing: -.01em; text-align: center; }
+      .row, .name { opacity: 0; transition: opacity .3s; }
+      .row.on, .row.on ~ .name { opacity: 1; }
+      .pill { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 32px; background: var(--pill); }
+      .tile { position: relative; width: 72px; height: 72px; margin: 4px 0; display: grid; place-items: center; border-radius: 20px; transition: height .35s var(--ease), margin .35s var(--ease), opacity .2s, background .15s; }
       .tile svg { width: 60px; height: 60px; transition: width .25s var(--ease), height .25s var(--ease); }
       .tile.picked > svg { width: 72px; height: 72px; }
-      .tile.picked::after { content: ''; position: absolute; bottom: -8px; width: 16px; height: 4px; border-radius: 2px; background: var(--blue); }
-      .tile.gone { width: 0; margin: 0; opacity: 0; overflow: hidden; }
+      .tile.picked::after { content: ''; position: absolute; right: -8px; width: 4px; height: 16px; border-radius: 2px; background: var(--blue); }
+      .tile.gone { height: 0; margin: 0; opacity: 0; overflow: hidden; }
       .tile.plus { border: 2px dashed var(--ink); }
       .tile.plus > svg { width: 24px; height: 24px; fill: currentColor; }
       .tile.over { background: color-mix(in srgb, var(--blue) 25%, var(--pill)); box-shadow: 0 0 0 4px var(--blue); border-color: #0000; }
@@ -82,6 +86,7 @@
       #day .keys { padding: 32px 0 56px; }
       #spaces { padding-top: 120px; }
       #spaces .scene { margin-top: 40px; }
+      #spaces .row { top: 260px; }
       .presets { position: relative; width: max-content; margin: 20px auto 0; padding: 6px; display: flex; gap: 4px; border-radius: 22px; background: var(--pill); }
       .preset { width: 60px; height: 46px; padding: 0; display: grid; place-items: center; border-radius: 16px; color: var(--soft); transition: background .2s, color .2s; }
       .preset:hover { color: var(--ink); }
@@ -102,12 +107,14 @@
     </style>
     <script>
       // Before the first paint, so nothing jumps or flashes.
-      let k = 1, half = 720 // how much scenes are scaled, and how far they reach to each side at that scale
+      let k = 1, half = 720, apps = 706 // how much scenes are scaled, how far they reach to each side at that scale, and how far left of the windows the apps are
 
       function measure() {
-        k = Math.max(.43, Math.min(.95, innerWidth / 1440 * .82, (innerHeight - 335) / 600)) // the first scene fits below the tagline
+        // The first scene fits below the tagline and the keys, and on a phone the apps fit beside a window.
+        k = Math.max(Math.min(.43, innerWidth / 872), Math.min(.95, innerWidth / 1440 * .82, (innerHeight - 375) / 600))
         half = innerWidth / 2 / k
-        document.documentElement.style.setProperty('--k', k)
+        apps = Math.max(404, Math.min(706, half - 85))
+        for (const [name, value] of Object.entries({ k, apps, room: Math.max(0, 489 - half) })) document.documentElement.style.setProperty(`--${name}`, value)
       }
       measure()
       addEventListener('resize', measure)
@@ -146,17 +153,19 @@
       <section id="hero" aria-labelledby="tagline">
         <header><a href="#hero"><img src="icon.png" alt="" width="40" height="40" />SkyTiles</a><a href="https://github.com/avyayrkashyap/skytiles">GitHub</a><button id="theme" class="round" aria-label="Dark mode"><svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path /></svg></button></header>
         <h1 id="tagline">Go straight to the window you want</h1>
+        <p class="sub">Hold Option, press Tab to find your app, and let go to switch.</p>
         <div class="keys" role="img" aria-label="Hold Option and press Tab">
           <div class="key right" data-key="option"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h5.5L14 15h6M13.5 3H20" /></svg>option</div>
           <div class="key" data-key="tab"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9h13.5M10.5 4l5 5-5 5M20 3v12" /></svg>tab</div>
         </div>
-        <p class="hidden">Each press of Tab shows the next app's windows. Drag windows onto the plus to put them in a Space, and let go of Option to open them side by side.</p>
-        <div class="scene" style="--high: 640" aria-hidden="true">
+        <p class="hidden">The apps stand in a column on the left, and each press of Tab shows the next one's window under its name. Two windows are dragged onto the plus and become a Space, which opens when Option is let go.</p>
+        <div class="scene" style="--high: 620" aria-hidden="true">
           <div class="world">
             <div class="row">
               <div class="pill"><div class="tile" data-app="cal"></div><div class="tile" data-app="note"></div><div class="tile" data-app="pics"></div><div class="tile" data-app="plan"></div></div>
               <div class="pill"><div class="tile space gone"></div><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div>
             </div>
+            <p class="name"></p>
             <div class="desk"></div>
           </div>
         </div>
@@ -166,26 +175,29 @@
       <div id="day">
         <section id="exact" aria-labelledby="exact-title">
           <h2 id="exact-title">Pick the exact window</h2>
-          <div class="keys" role="img" aria-label="Keep holding Option, press the down arrow, then the left or right arrow">
+          <p class="sub">Press the left and right arrows to choose between an app's windows.</p>
+          <div class="keys" role="img" aria-label="Keep holding Option and press the left or right arrow">
             <div class="key right" data-key="option"><svg width="22" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h5.5L14 15h6M13.5 3H20" /></svg>option</div>
-            <div class="key arrow" data-key="down"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3v15M5 12.5l6 6 6-6" /></svg></div>
+            <div class="key arrow" data-key="left"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H4M9.5 5l-6 6 6 6" /></svg></div>
             <div class="key arrow" data-key="right"><svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11h15M12.5 5l6 6-6 6" /></svg></div>
           </div>
-          <p class="hidden">Safari is picked in the row of apps, and its three windows stand side by side. The arrow keys move a blue frame between them, and letting go of Option opens the one inside it.</p>
-          <div class="scene" style="--high: 660" aria-hidden="true">
+          <p class="hidden">Safari is picked in the column of apps, with one of its three windows in front and the others beside it. Each arrow brings the next window to the front, and it opens when Option is let go.</p>
+          <div class="scene" style="--high: 620" aria-hidden="true">
             <div class="world">
               <div class="row">
                 <div class="pill"><div class="tile" data-app="cal"></div><div class="tile" data-app="note"></div><div class="tile picked" data-app="web"></div><div class="tile" data-app="pics"></div><div class="tile" data-app="plan"></div></div>
                 <div class="pill"><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div>
               </div>
+              <p class="name">Safari</p>
             </div>
           </div>
         </section>
 
         <section id="spaces" aria-labelledby="spaces-title">
           <h2 id="spaces-title">Keep windows together in a Space</h2>
-          <p class="hidden">Drag windows onto the plus. Each one you add rearranges the others. The buttons below change the layout.</p>
-          <div class="scene" style="--high: 640" aria-hidden="true">
+          <p class="sub">Drag windows onto the plus to open them side by side, and onto each other to swap them.</p>
+          <p class="hidden">Four windows join a Space one by one, and the others make room each time. Then two of them trade places. The buttons below change the layout.</p>
+          <div class="scene" style="--high: 520" aria-hidden="true">
             <div class="world">
               <div class="row on"><div class="pill"><div class="tile space gone"></div><div class="tile plus"><svg viewBox="0 0 24 24"><path d="M11 13H5v-2h6V5h2v6h6v2h-6v6h-2z" /></svg></div></div></div>
               <div class="desk"></div>

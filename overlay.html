@@ -26,44 +26,51 @@
       body { margin: 0; height: 100vh; overflow: hidden; color: var(--ink); font: 14px/20px system-ui, sans-serif; cursor: default; user-select: none; -webkit-font-smoothing: antialiased; }
       p { margin: 0; }
       img { display: block; -webkit-user-drag: none; }
-      #switcher { position: relative; height: 100%; }
+      /* Everything is placed on a sheet of that size, in the middle of the display. The windows stand around x 782, halfway between
+         the apps and the right edge. */
+      #switcher { position: absolute; inset: 0; margin: auto; width: 1440px; height: 900px; }
 
-      #row { position: absolute; top: 104px; left: 50%; translate: -50%; display: flex; gap: 8px; width: max-content; max-width: calc(100vw - 48px); }
-      .pill { display: flex; gap: 8px; min-width: 0; padding: 12px; border-radius: 32px; background: var(--pill); box-shadow: inset 0 1px 0 var(--pill-edge), 0 12px 32px light-dark(#2e415324, #00000059); }
+      #row { position: absolute; top: 24px; bottom: 24px; left: 28px; display: flex; justify-content: center; gap: 8px; }
+      #row, #row .pill { flex-direction: column; }
+      .pill { display: flex; gap: 8px; min-height: 0; padding: 12px; border-radius: 32px; background: var(--pill); box-shadow: inset 0 1px 0 var(--pill-edge), 0 12px 32px light-dark(#2e415324, #00000059); }
       #making { flex: none; }
-      .tile { position: relative; flex: 0 1 auto; width: 72px; min-width: 0; height: 72px; display: grid; place-items: center; border-radius: 20px; }
+      /* The app that is picked, centred over its windows. Always at the same height, clear of the tallest there can be. A hint takes its place. */
+      #name { position: absolute; top: 144px; left: 442px; width: 680px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink); font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
+      #name span { animation: come var(--move); }
+      #note:not(:empty) + #name { opacity: 0; }
+      @keyframes come { from { opacity: 0; } }
+      .tile { position: relative; flex: 0 1 auto; width: 72px; min-height: 0; height: 72px; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; border-radius: 20px; transition: min-height var(--move); }
       .tile:hover { background: var(--hover); }
-      .tile > img { width: 100%; max-width: 60px; transition: max-width var(--move); }
-      .tile.picked > img { max-width: 72px; }
+      .tile > img { height: 100%; max-height: 60px; transition: max-height var(--move); }
+      .tile.picked > img { max-height: 72px; }
+      .tile.picked { min-height: 48px; } /* with so many apps that the others are smaller, this one still stands out */
       .tile.bare > img { opacity: .45; }
-      /* Blue marks what the arrow keys move: the row, or what is below it. */
-      .tile.picked::after { content: ''; position: absolute; bottom: -8px; width: 16px; height: 4px; border-radius: 2px; background: var(--accent); }
-      .below .tile.picked::after { background: var(--idle); }
+      /* Blue marks what the arrow keys move: the app, and the layout of a Space. */
+      .tile.picked::after { content: ''; position: absolute; right: -8px; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); }
 
-      .space { flex: none; background: var(--tile); grid-template-columns: 28px 28px; place-content: center; gap: 2px 4px; }
-      .space > img, .space.picked > img { width: 28px; max-width: none; }
+      .space { flex: none; background: var(--tile); grid-template: none / 28px 28px; place-content: center; gap: 2px 4px; }
+      .space > img, .space.picked > img { height: 28px; max-height: none; }
       .space.one { grid-template-columns: 40px; }
-      .space.one > img { width: 40px; }
+      .space.one > img { height: 40px; }
       .more { display: flex; justify-content: center; gap: 3px; }
       .more i { width: 4px; height: 4px; border-radius: 2px; background: var(--quiet); }
       #new { flex: none; border: 2px dashed var(--ink); }
       .dragging #new { border-color: var(--accent); color: var(--accent); }
       .tile.over, .pill.over { background: color-mix(in srgb, var(--accent) 16%, var(--pill)); box-shadow: 0 0 0 3px var(--accent); }
 
-      #note { position: absolute; top: 216px; left: 0; right: 0; text-align: center; color: var(--quiet); }
+      #note { position: absolute; top: 164px; left: 440px; right: 316px; text-align: center; color: var(--quiet); }
 
       /* A Space is shown as one display with its windows in place, and its layouts below. */
-      #desk { position: absolute; top: 480px; left: 50%; translate: -50% -50%; width: calc(var(--w) + 20px); height: calc(var(--h) + 20px); border-radius: 24px; background: var(--pill); box-shadow: inset 0 1px 0 var(--pill-edge), 0 28px 64px var(--shade); }
-      #layouts { position: absolute; top: 728px; left: 50%; translate: -50%; gap: 4px; padding: 6px; border-radius: 18px; }
+      #desk { position: absolute; top: 430px; left: 782px; translate: -50% -50%; width: calc(var(--w) + 20px); height: calc(var(--h) + 20px); border-radius: 24px; background: var(--pill); box-shadow: inset 0 1px 0 var(--pill-edge), 0 28px 64px var(--shade); }
+      #layouts { position: absolute; top: 678px; left: 782px; translate: -50%; gap: 4px; padding: 6px; border-radius: 18px; }
       #desk, #layouts { opacity: 0; visibility: hidden; transition: opacity var(--move), visibility var(--move); }
       .in-space :is(#desk, #layouts) { opacity: 1; visibility: visible; }
       .layout { width: 40px; height: 30px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--idle); display: grid; place-items: center; }
       .layout:hover { background: var(--hover); }
-      .layout.picked { background: var(--tile); color: var(--ink); }
-      .below .layout.picked { color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+      .layout.picked { background: var(--tile); color: var(--accent); }
 
-      #stage { position: absolute; top: 260px; left: 50%; }
-      .window { position: absolute; top: 220px; z-index: var(--z); opacity: var(--o); }
+      #stage { position: absolute; top: 430px; left: 782px; }
+      .window { position: absolute; top: 0; z-index: var(--z); opacity: var(--o); }
       .window, .picture, .window p, .remove { transition-property: transform, opacity, top, left, width, height; transition-duration: var(--time); transition-timing-function: var(--ease); }
       .picture { position: absolute; left: calc(var(--w) / -2); top: calc(var(--h) / -2); width: var(--w); height: var(--h); display: grid; place-items: center; overflow: hidden; background: var(--blank);
         border-radius: calc(var(--r, 26px) * 1.8); corner-shape: superellipse(1.9); /* measured: Apple's corners start to curve earlier than a circle */
@@ -71,7 +78,50 @@
         transform: translate(var(--x), var(--y)) scale(var(--k)) perspective(2088px) rotateY(var(--tilt)); }
       .picture .shot { width: 100%; height: 100%; object-fit: cover; object-position: top; }
       .picture .icon { width: min(186px, 60%); }
-      .window p { position: absolute; top: calc(var(--h) / 2 * var(--k) * 1.1 + 20px); left: -126px; width: 252px; text-align: center; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translateX(var(--x)); }
+      .picture > * { grid-area: 1 / 1; }
+
+      /* Something is on its way: this app's own icon comes to life. Its skylight opens, and the app that is expected drops in
+         and plays in the light. It waits a moment first, so what comes quickly never shows it. Only transform and opacity move. */
+      .skylight { position: relative; width: min(150px, calc(var(--w) * .4), calc(var(--h) * .5)); aspect-ratio: 1; overflow: hidden; border-radius: 44%; corner-shape: superellipse(1.7);
+        background: linear-gradient(in oklab, #11121f, #232446); box-shadow: 0 0 0 1px #ffffff1f, 0 10px 28px var(--shade); animation: pop .3s .12s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+      .skylight > * { position: absolute; animation: 2.6s var(--wait) infinite backwards; }
+      .beam { inset: 21.5% 8% 0; clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%); background: linear-gradient(#ffb703b3, #ffb70300); transform-origin: top; animation-name: beam; }
+      .hole { inset: 15% 20% auto; height: 13%; border-radius: 50%; background: linear-gradient(#ffb703, #f9dc0b); animation-name: hole; }
+      .guest { left: 33%; top: 53%; width: 34%; aspect-ratio: 1; animation-name: guest; }
+      .guest > * { width: 100%; height: 100%; }
+      @keyframes pop { from { opacity: 0; transform: scale(.5); } }
+      @keyframes beam {
+        0% { transform: scaleX(.3); opacity: 0; }
+        8% { transform: scaleX(1.05); opacity: 1; }
+        12%, 50%, 86%, 92% { transform: none; opacity: 1; }
+        59%, 73% { transform: skewX(5deg); }
+        66%, 80% { transform: skewX(-5deg); }
+        98%, 100% { transform: scaleX(.3); opacity: 0; }
+      }
+      @keyframes hole { /* it blinks, and stretches for whoever comes through */
+        0% { transform: scaleY(.12); }
+        7% { transform: scale(1.12, 1.5); }
+        14%, 86% { transform: none; }
+        92%, 95% { transform: scale(1.12, 1.5); }
+        100% { transform: scaleY(.12); }
+      }
+      @keyframes guest { /* it turns around its middle, but is squashed against the ground */
+        0% { transform: translateY(-150%) rotate(-40deg) scale(.15); opacity: 0; }
+        5% { transform: translateY(-140%) rotate(-30deg) scale(.4); opacity: 1; animation-timing-function: ease-in; }
+        18% { transform: translateY(0) rotate(0) scale(.94, 1.08); }
+        21% { transform: translateY(11%) rotate(0) scale(1.18, .78); animation-timing-function: ease-out; }
+        33% { transform: translateY(-52%) rotate(190deg) scale(1); animation-timing-function: ease-in; }
+        45% { transform: translateY(0) rotate(360deg) scale(.95, 1.06); }
+        48% { transform: translateY(9%) rotate(360deg) scale(1.15, .82); }
+        53% { transform: translateY(0) rotate(360deg) scale(1); }
+        59%, 73% { transform: translateY(-7%) rotate(348deg) scale(1); }
+        66%, 80% { transform: translateY(-7%) rotate(372deg) scale(1); }
+        85% { transform: translateY(13%) rotate(360deg) scale(1.2, .74); animation-timing-function: ease-in; }
+        94% { transform: translateY(-140%) rotate(360deg) scale(.35, .5); opacity: 1; }
+        97%, 100% { transform: translateY(-150%) rotate(360deg) scale(.1); opacity: 0; }
+      }
+      #waiting { position: fixed; top: calc(50% - 20px); left: calc(50% + 62px); /* where the front window will be */ --w: 680px; --h: 440px; translate: -50% -50%; pointer-events: none; }
+      .window p { position: absolute; top: calc(var(--h) / 2 * var(--k) * 1.1 + 20px); left: -126px; width: 252px; text-align: center; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transform: translate(var(--x), var(--y)); }
       .window.front p { top: calc(var(--h) / 2 + 20px); left: -340px; width: 680px; color: var(--ink); font-size: 20px; line-height: 26px; font-weight: 600; }
       :is(.window.behind, .in-space .window) p { opacity: 0; }
       .in-space .picture { box-shadow: 0 0 0 1px light-dark(#2e415326, #ffffff1f), 0 4px 12px var(--shade); }
@@ -79,20 +129,19 @@
       .remove:hover { background: light-dark(#e0e7eb, #5a6990); }
       .in-space:not(.dragging) .window:hover .remove { display: block; }
       .in-space:not(.dragging) .window:hover .picture::after { content: ''; position: absolute; inset: 0; background: light-dark(#ffffff80, #00000080); }
-      .below:not(.in-space) .window.front .picture { box-shadow: 0 0 0 5px var(--accent), 0 28px 64px var(--shade); }
       .window.lifted .picture { opacity: .35; }
       .window.leaving { pointer-events: none; }
       /* Letting go: everything fades but the windows on their way to their real place. */
-      #row, #note, #none { transition: opacity var(--move); }
-      .landing :is(#row, #note, #none, .window p, .remove) { opacity: 0; }
-      #none { position: absolute; top: 190px; left: -340px; width: 680px; text-align: center; font-size: 16px; line-height: 24px; color: var(--quiet); }
+      #row, #note, #name, #none { transition: opacity var(--move); }
+      .landing :is(#row, #note, #name, #none, .window p, .remove) { opacity: 0; }
+      #none { position: absolute; top: -28px; left: -340px; width: 680px; text-align: center; font-size: 16px; line-height: 24px; color: var(--quiet); }
       #none strong { display: block; margin-bottom: 6px; font-size: 20px; line-height: 26px; font-weight: 600; color: var(--ink); }
 
       #ghost { position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none; }
       #ghost .picture { transition: transform .12s; transform: scale(.3); }
       #ghost.small .picture { transform: scale(.12); }
 
-      @media (prefers-reduced-motion: reduce) { :root { --time: 0s; } #ghost .picture { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { :root { --time: 0s; } #ghost .picture { transition: none; } .skylight { animation-name: come; } .skylight > * { animation: none; } }
     </style>
   </head>
   <body>
@@ -106,6 +155,7 @@
         </div>
       </div>
       <p id="note" role="status"></p>
+      <p id="name"></p>
       <div id="desk"></div>
       <div id="stage"></div>
       <div id="layouts" class="pill">
@@ -115,6 +165,8 @@
         <button class="layout" data-layout="4" aria-label="Quarters"><svg width="21" height="14" viewBox="0 0 36 24" fill="currentColor"><rect width="17" height="11" rx="3.5" /><rect x="19" width="17" height="11" rx="3.5" /><rect y="13" width="17" height="11" rx="3.5" /><rect x="19" y="13" width="17" height="11" rx="3.5" /></svg></button>
       </div>
     </div>
+    <!-- A window drops in, until it is known which app is expected. -->
+    <template id="skylight"><div class="skylight"><i class="beam"></i><i class="hole"></i><div class="guest"><svg viewBox="0 0 48 48"><rect x="3" y="7" width="42" height="34" rx="6" fill="#fff" /><path fill="#c3cfdb" d="M9 7h30a6 6 0 0 1 6 6v3H3v-3a6 6 0 0 1 6-6" /><path stroke="#155ed3" stroke-width="4" stroke-linecap="round" d="M11 25h16" /><path stroke="#c3cfdb" stroke-width="4" stroke-linecap="round" d="M11 33h25" /></svg></div></div></template>
     <script src="overlay.js"></script>
   </body>
 </html>

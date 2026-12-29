@@ -6,18 +6,21 @@ const el = (tag, props, ...children) => {
 }
 
 const icons = new Map() // pid -> image, sent once per app
-const shots = new Map() // window id -> latest picture. Kept in memory only.
+const shots = new Map() // window id -> latest picture, ready to show. Kept in memory only.
+const missed = new Set() // windows that couldn't be photographed
 let selection = null
+let showing = false // on screen, maybe before there is anything to select
 let last = null // the place in the row that was drawn last, to tell which way the person moved
 let landing = false // Option was let go, and windows are gliding to their real place
-let drag = null // { win, ghost, to } while a window is being dragged
+const still = matchMedia('(prefers-reduced-motion: reduce)')
+let drag = null // { win, ghost, target, over } while a window is being dragged. Over: the window of its Space it would swap with
 
 // Where a window stands, by how far it is from the front one. Values from the Paper design.
 const FRONT = { x: 0, k: 1, tilt: 0, z: 9, o: 1 }
 const SIDE = [
-  { x: 522, k: .409, tilt: 34, z: 5, o: 1 },
-  { x: 596, k: .356, tilt: 34, z: 4, o: 1 },
-  { x: 596, k: .32, tilt: 34, z: 3, o: 0 },
+  { x: 478, k: .409, tilt: 34, z: 5, o: 1 },
+  { x: 522, k: .356, tilt: 34, z: 4, o: 1 },
+  { x: 522, k: .32, tilt: 34, z: 3, o: 0 },
 ]
 
 // Windows after the front one wait on the right, the rest on the left. With an odd one out, the left gets it.
@@ -34,19 +37,19 @@ function place(i, front, count) {
 const fit = ({ width, height }) => Math.min(680 / width, 440 / height)
 
 // An app's windows stand around the one that is selected. A Space's are where they will be on the display, only smaller.
-function spot(entry, i, front) {
+// Seat: whose place it has there. Its own, unless it is about to swap.
+function spot(entry, i, front, seat) {
   const { area, frames, windows } = entry
   if (!frames) {
     const k = Math.min(1, fit(windows[i]))
     return { ...place(i, front, windows.length), y: 0, w: windows[i].width * k, h: windows[i].height * k, r: windows[i].corner * k }
   }
-  const f = frames[i], k = fit(area)
+  const f = frames[seat], k = fit(area)
   return { x: (f.x + f.width / 2 - area.x - area.width / 2) * k, y: (f.y + f.height / 2 - area.y - area.height / 2) * k,
-    w: f.width * k, h: f.height * k, r: windows[i].corner * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - i, o: 1 }
+    w: f.width * k, h: f.height * k, r: windows[i].corner * k, k: 1, tilt: 0, z: i === entry.front ? windows.length + 1 : windows.length - seat, o: 1 }
 }
 
 const SLIDE = 480 // how far windows travel when another app or Space is selected
-const CENTRE = 480 // the middle of the stage, from the top
 
 function stand(node, p) {
   node.at = p
@@ -56,7 +59,7 @@ function stand(node, p) {
 
 function leave(node, slide) {
   node.classList.add('leaving')
-  stand(node, { ...node.at, x: node.at.x - slide, z: 0, o: 0 })
+  stand(node, { ...node.at, y: node.at.y - slide, z: 0, o: 0 })
   node.leaving = setTimeout(() => node.remove(), slide ? 300 : 0)
 }
 
@@ -87,11 +90,31 @@ function windowNode(w) {
   return node
 }
 
+const FADE = 220
+
+// This app's icon, playing with the icon of the one whose window is expected.
+function skylight(pid) {
+  const node = $('skylight').content.firstElementChild.cloneNode(true)
+  node.style.setProperty('--wait', `${.12 + Math.random() * .2}s`) // or those of several windows would move as one
+  if (icons.has(pid)) node.lastChild.replaceChildren(iconOf(pid))
+  return node
+}
+
+// A window's picture, or the skylight while that is on its way, or its app's icon if it won't come. What was there makes way softly.
 function fillPicture(node, w) {
-  const src = shots.get(w.id) ?? icons.get(w.pid) ?? ''
-  const picture = node.querySelector('.picture')
-  if (picture.firstChild?.src === src && src) return
-  picture.replaceChildren(el('img', { className: shots.has(w.id) ? 'shot' : 'icon', src, alt: '' }))
+  const shot = shots.get(w.id), kind = shot ? 'shot' : w.parked || missed.has(w.id) ? 'icon' : 'skylight'
+  const picture = node.querySelector('.picture'), old = picture.lastChild
+  if (shot ? old === shot : old?.className === kind) return
+  const next = shot ?? (kind === 'skylight' ? skylight(w.pid) : Object.assign(iconOf(w.pid), { className: kind }))
+  picture.append(next)
+  if (!old) return
+  if (old.className === 'skylight') old.animate({ opacity: 0, transform: still.matches ? 'none' : 'scale(1.4)' }, FADE)
+  next.animate({ opacity: [0, 1] }, FADE).onfinish = () => { while (next.previousSibling) next.previousSibling.remove() }
+}
+
+// When the overlay opens, or when the app list is late and comes after that.
+function arrive(late) {
+  $('switcher').animate({ transform: [still.matches ? 'none' : 'scale(.97)', 'none'], opacity: [late ? 0 : 1, 1] }, { duration: 260, easing: 'cubic-bezier(.2, .8, .2, 1)' })
 }
 
 function render() {
@@ -103,9 +126,9 @@ function render() {
     $('stage').replaceChildren()
     return
   }
-  const { row, at, win, zone } = selection
-  const current = row[at]
-  $('switcher').className = zone === 'row' ? '' : 'below'
+  const { row, at, win } = selection
+  const current = row[at], { windows } = current
+  $('switcher').className = ''
   $('switcher').classList.toggle('dragging', !!drag)
   $('switcher').classList.toggle('in-space', !!current.pids)
   if (current.pids) {
@@ -129,17 +152,21 @@ function render() {
   tiles($('apps'), row.filter(e => !e.fresh))
   tiles($('making'), row.filter(e => e.fresh)) // a new Space takes the plus's place, and the plus moves over
 
+  const name = current.name ?? [...new Set(windows.map(w => w.app))].join(', ')
+  if ($('name').textContent !== name) $('name').replaceChildren(el('span', {}, name)) // a new node, so it fades in
+
   const steps = last === null ? 0 : (at - last + row.length) % row.length
-  // One step can wrap round the end of the row, and still counts as going that way.
+  // Down the row, windows come in from below. One step can wrap round the end, and still counts as going that way.
   const slide = SLIDE * (steps === 1 ? 1 : steps === row.length - 1 ? -1 : Math.sign(steps && at - last))
   last = at
 
-  const { windows } = current
   $('none')?.remove()
   const onStage = new Map([...$('stage').children].map(node => [Number(node.dataset.id), node]))
   for (const [id, node] of onStage) if (!node.leaving && !windows.some(w => w.id === id)) leave(node, slide)
+  const from = drag ? windows.findIndex(w => w.id === drag.win.id) : -1
+  const seat = i => from < 0 || drag.over === null ? i : i === from ? drag.over : i === drag.over ? from : i
   windows.forEach((w, i) => {
-    const p = spot(current, i, win)
+    const p = spot(current, i, win, seat(i))
     const known = onStage.get(w.id) // still here, or on its way out: it turns around from where it is
     const node = known ?? windowNode(w)
     clearTimeout(node.leaving)
@@ -148,7 +175,7 @@ function render() {
     node.dataset.win = i
     fillPicture(node, w)
     if (!known) {
-      stand(node, { ...p, x: p.x + slide, o: slide ? 0 : p.o })
+      stand(node, { ...p, y: p.y + slide, o: slide ? 0 : p.o })
       $('stage').append(node)
       node.offsetWidth // draw it there first, so the next line animates
     }
@@ -159,7 +186,7 @@ function render() {
   }
 }
 
-// Dragging a window onto the plus or a Space, or from a Space back onto the apps.
+// Dragging a window onto the plus or a Space. From a Space also back onto the apps, or onto another of its windows.
 let pressed = null // where the button went down, until it moves far enough to be a drag
 
 function targetAt(x, y) {
@@ -169,14 +196,29 @@ function targetAt(x, y) {
   return selection.row[selection.at].pids ? node?.closest('#apps') : null
 }
 
+// The window that the dragged one would swap with. By the places in the layout, because the windows themselves are moving.
+function overAt(x, y) {
+  const { windows, frames, area, front } = selection.row[selection.at]
+  const from = windows.findIndex(w => w.id === drag.win.id)
+  if (!frames || from < 0) return null
+  const desk = $('desk').getBoundingClientRect(), k = fit(area)
+  const dx = (x - desk.x - desk.width / 2) / k + area.x + area.width / 2, dy = (y - desk.y - desk.height / 2) / k + area.y + area.height / 2
+  const edge = 4 // half the gap between places, so that crossing it doesn't count as leaving
+  const inside = f => dx > f.x - edge && dx < f.x + f.width + edge && dy > f.y - edge && dy < f.y + f.height + edge
+  if (inside(frames[from])) return null
+  const here = windows.map((_, i) => i).filter(i => inside(frames[i]))
+  return here.includes(front) ? front : here[0] ?? null // the one on top
+}
+
 function startDrag(node, win) {
   const ghost = el('div', { id: 'ghost' }, node.querySelector('.picture').cloneNode(true))
   ghost.style.cssText = node.style.cssText
   document.body.append(ghost)
-  drag = { win, ghost, target: null }
+  drag = { win, ghost, target: null, over: null }
   window.skytiles.drag(true)
+  const { pids, windows } = selection.row[selection.at]
   $('note').textContent = win.fullscreen ? `${win.title || win.app} is full screen, so it can't join a Space. Take it out of full screen first.`
-    : selection.row[selection.at].pids ? 'Drop it on your apps to take it out of this Space.' : ''
+    : !pids ? '' : windows.length > 1 ? 'Drop it on another window to swap them, or on your apps to take it out of this Space.' : 'Drop it on your apps to take it out of this Space.'
   render()
 }
 
@@ -197,6 +239,8 @@ addEventListener('pointermove', e => {
   if (!drag && pressed?.win && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > 4) startDrag(pressed.node, pressed.win)
   if (!drag) return
   drag.ghost.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`
+  const over = overAt(e.clientX, e.clientY)
+  if (over !== drag.over) { drag.over = over; render() } // before the target lights up: drawing puts that out
   const target = targetAt(e.clientX, e.clientY)
   drag.target?.classList.remove('over')
   target?.classList.add('over')
@@ -207,11 +251,12 @@ addEventListener('pointerup', e => {
   const wasPressed = pressed
   pressed = null
   if (drag) {
-    const target = targetAt(e.clientX, e.clientY)
-    if (target) window.skytiles.drop(drag.win.id, target.dataset.to === 'new' ? 'new' : target.dataset.to ? Number(target.dataset.to) : null)
+    const target = targetAt(e.clientX, e.clientY), over = overAt(e.clientX, e.clientY)
+    if (over !== null) window.skytiles.swap(drag.win.id, selection.row[selection.at].windows[over].id)
+    else if (target) window.skytiles.drop(drag.win.id, target.dataset.to === 'new' ? 'new' : target.dataset.to ? Number(target.dataset.to) : null)
     endDrag()
     window.skytiles.drag(false)
-    render()
+    if (over === null) render() // after a swap, the answer does it. Until then they would start to go back
   } else if (wasPressed && selection) {
     const tile = e.target.closest('.tile')
     const layout = e.target.closest('.layout')
@@ -237,13 +282,37 @@ window.skytiles.onApps(apps => {
   const open = new Set(apps.flatMap(a => a.windows.map(w => w.id)))
   for (const id of shots.keys()) if (!open.has(id)) shots.delete(id)
 })
-window.skytiles.onSelect(next => { selection = next; render() })
-window.skytiles.onShot(({ shot, image }) => { shots.set(shot, image); if (selection && !landing) render() })
+window.skytiles.onOpen(() => {
+  showing = true
+  if (selection) arrive()
+  else document.body.append(el('div', { id: 'waiting' }, skylight()))
+})
+window.skytiles.onSelect(next => {
+  const late = showing && next && !selection
+  selection = next
+  showing &&= !!next
+  render()
+  const waiting = $('waiting')
+  if (!next) waiting?.remove()
+  if (!late) return
+  arrive(true)
+  waiting.animate({ opacity: 0 }, FADE).onfinish = () => waiting.remove()
+})
+window.skytiles.onShot(async ({ shot, image }) => {
+  const img = el('img', { className: 'shot', src: image ?? '', alt: '' })
+  // Decoded first, or it could hold up a frame in the middle of a slide. That fails if there is no image.
+  try { await img.decode(); shots.set(shot, img) } catch { missed.add(shot) }
+  const node = $('stage').querySelector(`[data-id="${shot}"]`)
+  const w = selection?.row[selection.at].windows.find(w => w.id === shot)
+  if (node && w) fillPicture(node, w)
+})
 window.skytiles.onLand(({ going, bounds }) => {
   if (!selection) return
   landing = true
   $('switcher').className = 'landing'
   const zoom = bounds.width / innerWidth // screen points per CSS pixel
+  // The point that windows stand around. Not from getBoundingClientRect: the sheet may still be growing as it opens.
+  const stage = { x: (innerWidth - $('switcher').offsetWidth) / 2 + $('stage').offsetLeft, y: (innerHeight - $('switcher').offsetHeight) / 2 + $('stage').offsetTop }
   const to = new Map(going) // window id -> where it is on the display
   for (const node of $('stage').querySelectorAll('.window')) {
     const f = to.get(Number(node.dataset.id))
@@ -251,8 +320,8 @@ window.skytiles.onLand(({ going, bounds }) => {
     if (!f) { stand(node, { ...node.at, o: 0 }); continue }
     stand(node, {
       ...node.at, tilt: 0, o: 1,
-      x: (f.x + f.width / 2 - bounds.x) / zoom - innerWidth / 2,
-      y: (f.y + f.height / 2 - bounds.y) / zoom - CENTRE,
+      x: (f.x + f.width / 2 - bounds.x) / zoom - stage.x,
+      y: (f.y + f.height / 2 - bounds.y) / zoom - stage.y,
       k: f.width / zoom / node.at.w,
     })
   }

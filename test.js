@@ -1,27 +1,28 @@
-// npm test: checks the Option+Tab keys, Spaces and the tutorial, and that SkyLight still delivers window events. Worth running after a macOS update.
+// npm test: checks the Option+Tab keys, Spaces, the tutorial and the skylight, and that SkyLight still delivers window events. Worth running after a macOS update.
 const { app, BrowserWindow, ipcMain } = require('electron')
 const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const assert = require('node:assert')
-const { move, put, places, rowOf } = require('./switcher.js')
+const { move, put, swap, places, rowOf } = require('./switcher.js')
 const wait = ms => new Promise(done => setTimeout(done, ms))
 
 function checkKeys() {
   const row = [{ windows: [1] }, { windows: [1, 2, 3] }, { windows: [] }, { pids: [1], windows: [1, 2] }]
   const after = keys => {
-    const { at, win, zone } = keys.split(' ').reduce(move, { row, at: 0, win: 0, zone: 'row' })
-    return `${zone} ${at} ${win}`
+    const { at, win } = keys.split(' ').reduce(move, { row, at: 0, win: 0 })
+    return `${at} ${win}`
   }
-  assert.equal(after('tab'), 'row 1 0')
-  assert.equal(after('back'), 'row 3 0')
-  assert.equal(after('tab right right right'), 'row 0 0')
-  assert.equal(after('tab down right'), 'windows 1 1')
-  assert.equal(after('tab down left'), 'windows 1 2')
-  assert.equal(after('tab down right up'), 'row 1 0')
-  assert.equal(after('tab down right tab'), 'row 2 0')
-  assert.equal(after('tab tab down'), 'row 2 0') // no windows to enter
-  assert.equal(after('back down right'), 'layouts 3 0') // a Space is selected as a whole
-  assert.equal(after('back down up right'), 'row 0 0')
+  assert.equal(after('tab'), '1 0')
+  assert.equal(after('back'), '3 0')
+  assert.equal(after('down down down down'), '0 0')
+  assert.equal(after('up up'), '2 0')
+  assert.equal(after('right'), '0 0') // its only window
+  assert.equal(after('tab right'), '1 1')
+  assert.equal(after('tab left'), '1 2')
+  assert.equal(after('tab right right right'), '1 0')
+  assert.equal(after('tab right down up'), '1 0') // starts at the first window again
+  assert.equal(after('down down right'), '2 0') // no windows
+  assert.equal(after('up right'), '3 0') // a Space is selected as a whole
 }
 
 function checkSpaces() {
@@ -40,6 +41,10 @@ function checkSpaces() {
   const chosen = spaces.map(s => ({ ...s, layout: 4 }))
   assert.deepEqual(put(chosen, w(5, 50), 1).map(s => s.layout), [4, undefined])
   assert.deepEqual(put(chosen, w(1, 10), 0).map(s => s.layout), [4, 4]) // it was there already
+  // Two windows of a Space trade places, and the layout stays. Never with one that is somewhere else.
+  assert.equal(ids(swap(put(chosen, w(5, 50), 0), 1, 5)), '5,2,1 | 3')
+  assert.deepEqual(swap(chosen, 1, 2).map(s => s.layout), [4, 4])
+  assert.equal(ids(swap(chosen, 1, 3)), '1,2 | 3')
 
   // Window 2 has closed, and id 3 now belongs to another app: neither is in a Space any more.
   spaces.forEach(s => delete s.fresh)
@@ -118,11 +123,40 @@ async function checkTutorial() {
   page.destroy()
 }
 
+// The skylight stands in for what is on its way, and never stays: not for a picture that can't be taken, and not once the overlay is gone.
+async function checkSkylight() {
+  const page = new BrowserWindow({ show: false, webPreferences: { preload: `${__dirname}/preload.js`, backgroundThrottling: false } })
+  await page.loadFile('overlay.html')
+  const after = async (channel, value, expected) => {
+    page.webContents.send(channel, value)
+    let found
+    for (let i = 0; i < 10 && found !== expected; i++) { // once is enough for every fade, unless the Mac is busy
+      await wait(400)
+      found = await page.webContents.executeJavaScript(`[...document.querySelectorAll('#waiting > *, .picture > *')].map(n => n.className)
+        + ' | ' + (document.getAnimations().length ? 'moving' : 'still')`)
+    }
+    assert.equal(found, expected)
+  }
+  const windows = [{ id: 7, pid: 1, app: 'A', title: '', width: 800, height: 600, corner: 16 }]
+  const selection = { row: [{ pid: 1, name: 'A', windows }], at: 0, win: 0 }
+  const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+  await after('open', 'skylight | moving') // the app list is late
+  await after('select', selection, 'skylight | moving') // now the window's own
+  await after('shot', { shot: 7 }, 'icon | still')
+  await after('shot', { shot: 7, image }, 'shot | still')
+  await after('select', null, ' | still')
+  windows[0].id = 8
+  await after('select', selection, 'skylight | moving')
+  await after('select', null, ' | still')
+  page.destroy()
+}
+
 app.on('window-all-closed', () => {})
 app.whenReady().then(async () => {
   checkKeys()
   checkSpaces()
   await checkTutorial()
+  await checkSkylight()
   const seen = []
   const listener = spawn(`${__dirname}/listener`)
   createInterface({ input: listener.stdout }).on('line', line => seen.push(JSON.parse(line)))

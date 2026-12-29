@@ -3,6 +3,7 @@ const $ = (sel, from = document) => from.querySelector(sel)
 const svg = id => `<svg><use href="#${id}" /></svg>`
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 let paused = still
+const NAMES = { cal: 'Calendar', note: 'Notes', pics: 'Photos', plan: 'Plans' }
 
 // ---- Things in a scene ----
 
@@ -101,20 +102,26 @@ function arrange(wins, layout, w, h, y) {
   })
 }
 
+// How wide a Space is drawn: clear of the apps beside it.
+const wide = () => Math.min(760, apps * 2 - 152)
+
 // ---- 1. Option+Tab, then two windows become a Space ----
 
 function first() {
-  const s = scene('#hero'), row = $('.row', s.root), FRONT = { y: 380, w: 680, h: 440, s: 1, z: 5 }
+  const s = scene('#hero'), row = $('.row', s.root), FRONT = { x: 0, y: 300, w: 680, h: 440, s: 1, z: 5 }, SLIDE = 90
   const wins = { cal: s.win('cal'), note: s.win('note'), pics: s.win('coast', 'pics'), plan: s.win('plan') }
   const tiles = Object.fromEntries(Object.keys(wins).map(app => [app, $(`[data-app=${app}]`, s.root)]))
   let now = 'cal', together = []
 
   const option = on => { s.key('option').classList.toggle('down', on); row.classList.toggle('on', on) }
-  const mark = tile => { for (const t of [...Object.values(tiles), s.space]) t.classList.toggle('picked', t === tile) }
+  const mark = app => {
+    for (const t of [...Object.values(tiles), s.space]) t.classList.toggle('picked', t === (tiles[app] ?? s.space))
+    $('.name', s.root).textContent = app ? NAMES[app] : together.map(win => NAMES[win.app]).join(', ')
+  }
   const go = (app, side) => {
-    if (now && !together.includes(wins[now])) set(wins[now], { x: -480 * side, o: 0 })
-    if (app) { jump(wins[app], { ...FRONT, x: 480 * side, o: 0 }); set(wins[app], { x: 0, o: 1 }) }
-    mark(app ? tiles[app] : s.space)
+    if (now && !together.includes(wins[now])) set(wins[now], { y: 300 - SLIDE * side, o: 0 })
+    if (app) { jump(wins[app], { ...FRONT, y: 300 + SLIDE * side, o: 0 }); set(wins[app], { y: 300, o: 1 }) }
+    mark(app)
     now = app
   }
   const area = () => Math.min(1010, half * 2 - 36)
@@ -124,9 +131,9 @@ function first() {
     s.icons([])
     set(s.desk, { o: 0 })
     set(s.hand, { o: 0 })
-    for (const app in wins) { tiles[app].classList.remove('gone'); jump(wins[app], { ...FRONT, x: 0, o: 0 }) }
+    for (const app in wins) { tiles[app].classList.remove('gone'); jump(wins[app], { ...FRONT, o: 0 }) }
     now = 'cal'
-    mark(tiles.cal)
+    mark('cal')
     set(wins.cal, { o: 1 })
   }
 
@@ -150,15 +157,15 @@ function first() {
     await s.wait(350)
     s.press('tab')
     go(null, 1)
-    const w = Math.min(760, half * 2 - 60)
-    jump(s.desk, { y: 380, w: w + 24, h: 464, x: 480, o: 0 })
-    set(s.desk, { x: 0, o: 1 })
-    for (const win of together) jump(win, { x: 480, y: 380, s: 1, o: 0 })
-    arrange(together, 2, w, 440, 380)
+    const w = wide()
+    jump(s.desk, { y: 300 + SLIDE, w: w + 24, h: 464, o: 0 })
+    set(s.desk, { y: 300, o: 1 })
+    frames(2, w, 440).forEach((f, i) => jump(together[i], { ...f, y: 300 + SLIDE, s: 1, o: 0 }))
+    arrange(together, 2, w, 440, 300)
     await s.wait(1300)
     option(false) // let go, and they glide to their real places
     set(s.desk, { o: 0 })
-    arrange(together, 2, area(), 560, 320)
+    arrange(together, 2, area(), 560, 300)
     await s.wait(2400)
     for (const win of together) set(win, { o: 0 })
     await s.wait(300)
@@ -166,33 +173,29 @@ function first() {
   return { play, still() { reset(); option(true); go('pics', 1) } }
 }
 
-// ---- 2. The arrow keys move between one app's windows ----
+// ---- 2. The arrow keys turn one app's windows ----
 
 function second() {
   const s = scene('#exact'), wins = [s.site('avyayrk', 'avyayrk.com'), s.site('skytiles', 'avyayrk.com/skytiles'), s.site('sip', 'drinksisip.com')]
   const option = on => { s.key('option').classList.toggle('down', on); $('.row', s.root).classList.toggle('on', on) }
   const stand = front => wins.forEach((win, i) => {
-    const after = (i - front + 3) % 3, side = after === 1 ? 1 : -1, x = Math.min(522, half - 40)
-    set(win, { y: 380, o: 1, ...after ? { x: x * side, s: .409, tilt: -34 * side, z: 4 } : { x: 0, s: 1, tilt: 0, z: 5 } })
-    win.classList.remove('ring')
+    const after = (i - front + 3) % 3, side = after === 1 ? 1 : -1
+    const x = Math.min(478, side > 0 ? half - 90 : apps - 203) // on a phone the right one peeks in, and the left one hides
+    set(win, { y: 300, o: 1, ...after ? { x: x * side, s: .409, tilt: -34 * side, z: 4 } : { x: 0, s: 1, tilt: 0, z: 5 } })
   })
-  const ring = front => { stand(front); wins[front].classList.add('ring') }
   let front = 0
   const open = () => { stand(front); wins.forEach((win, i) => set(win, i === front ? { s: 1.12 } : { o: 0 })) }
   s.cut(open)
   async function play() {
     await s.wait(1600)
     option(true)
-    stand(front) // the window in use stays in front, and only the arrow changes it
+    stand(front)
     await s.wait(1100)
-    s.press('down')
-    ring(front)
-    await s.wait(900)
-    for (let n = 0; n < 2; n++) { front = (front + 1) % 3; s.press('right'); ring(front); await s.wait(1000) }
+    for (const [key, step] of [['right', 1], ['right', 1], ['left', 2]]) { front = (front + step) % 3; s.press(key); stand(front); await s.wait(1100) }
     option(false)
     open()
   }
-  return { play, still() { option(true); ring(1) } }
+  return { play, still() { option(true); stand(1) } }
 }
 
 // ---- 3. A Space grows, and its layouts ----
@@ -202,13 +205,13 @@ function third() {
   let together = []
   const button = layout => presets.find(b => b.dataset.layout === String(layout))
   const show = layout => {
-    const w = Math.min(760, half * 2 - 60)
-    set(s.desk, { y: 380, w: w + 24, h: 484, o: 1 })
-    arrange(together, layout, w, 460, 380)
+    const w = wide()
+    set(s.desk, { y: 260, w: w + 24, h: 484, o: 1 })
+    arrange(together, layout, w, 460, 260)
     for (const b of presets) b.ariaPressed = b === button(layout)
   }
-  // Windows wait at the sides until they are dragged into the Space.
-  const aside = () => wins.forEach((win, i) => set(win, { x: (i % 2 ? 1 : -1) * 560, y: i < 2 ? 270 : 470, w: 680, h: 440, s: .27, tilt: 0, z: 2, o: 1 }))
+  // Windows wait at the sides until they are dragged into the Space. Without room beside the apps, they come from off the page.
+  const aside = () => wins.forEach((win, i) => set(win, { x: (i % 2 ? 1 : -1) * (apps < 706 ? half + 160 : 540), y: i < 2 ? 160 : 360, w: 680, h: 440, s: .27, tilt: 0, z: 2, o: 1 }))
   const all = () => { together = [...wins]; s.icons(together) }
 
   const rest = () => { together = []; s.icons([]); aside(); show(1) }
@@ -230,6 +233,22 @@ function third() {
       set(s.hand, { s: 1 })
       await s.wait(1300)
     }
+    // One dragged onto another: they swap, and the other one moves over before the drop.
+    const [a, b] = together, from = { x: a.at.x, y: a.at.y }, to = { x: b.at.x, y: b.at.y }
+    await s.point({ x: from.x + 6, y: from.y + 10 }, 620)
+    set(s.hand, { s: .86 })
+    set(a, { s: .34, z: 30 })
+    await s.wait(350)
+    set(s.hand, { x: to.x + 6, y: to.y + 10 })
+    set(a, to)
+    await s.wait(200)
+    set(b, from)
+    await s.wait(800)
+    set(s.hand, { s: 1 })
+    together.splice(0, 2, b, a)
+    s.icons(together)
+    show(4)
+    await s.wait(500)
     set(s.hand, { o: 0 })
     await s.wait(1800)
   }
